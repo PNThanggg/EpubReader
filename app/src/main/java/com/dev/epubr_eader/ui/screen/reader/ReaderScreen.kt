@@ -2,6 +2,12 @@ package com.dev.epubr_eader.ui.screen.reader
 
 import android.content.pm.ActivityInfo
 import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
@@ -21,8 +27,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.keepScreenOn
@@ -43,7 +51,12 @@ import com.dev.epubr_eader.domain.reader.ReaderWindow
 import com.dev.epubr_eader.ui.component.PreviewData
 import com.dev.epubr_eader.ui.component.ink.PaperBackground
 import com.dev.epubr_eader.ui.screen.reader.compose.LoadingPage
+import com.dev.epubr_eader.ui.screen.reader.compose.ReaderBottomBar
 import com.dev.epubr_eader.ui.screen.reader.compose.ReaderPage
+import com.dev.epubr_eader.ui.screen.reader.compose.ReaderTopBar
+import com.dev.epubr_eader.ui.screen.reader.compose.SettingsSheet
+import com.dev.epubr_eader.ui.screen.reader.compose.TocSheet
+import com.dev.epubr_eader.ui.screen.reader.enums.ReaderSheet
 import com.dev.epubr_eader.ui.screen.reader.compose.readerPageSpec
 import com.dev.epubr_eader.ui.screen.reader.compose.rememberPreviewChapter
 import com.dev.epubr_eader.ui.screen.reader.compose.rememberStatusLineHeightPx
@@ -117,6 +130,8 @@ fun ReaderScreen(
         }
     }
 
+    var sheet by rememberSaveable { mutableStateOf(ReaderSheet.NONE) }
+
     InkTheme(night = palette.chrome.isNight) {
         ReaderContent(
             state = state,
@@ -129,7 +144,28 @@ fun ReaderScreen(
             onTapRight = { turnPage(1) },
             onTapCenter = viewModel::toggleControls,
             onLayout = viewModel::onLayout,
+            onBack = onBack,
+            onTocClick = { sheet = ReaderSheet.TOC },
+            onSettingsClick = { sheet = ReaderSheet.SETTINGS },
+            onThemeCycle = {
+                viewModel.updateSettings { it.copy(theme = ReaderTheme.entries[(it.theme.ordinal + 1) % ReaderTheme.entries.size]) }
+            },
+            onSeekChapter = viewModel::jumpToChapter,
         )
+        when (sheet) {
+            ReaderSheet.NONE -> Unit
+            ReaderSheet.TOC -> TocSheet(
+                titles = state.chapterTitles,
+                currentChapter = state.currentChapter,
+                onSelect = viewModel::jumpToChapter,
+                onDismiss = { sheet = ReaderSheet.NONE },
+            )
+            ReaderSheet.SETTINGS -> SettingsSheet(
+                settings = state.settings,
+                onChange = viewModel::updateSettings,
+                onDismiss = { sheet = ReaderSheet.NONE },
+            )
+        }
     }
 }
 
@@ -145,6 +181,11 @@ fun ReaderContent(
     onTapRight: () -> Unit,
     onTapCenter: () -> Unit,
     onLayout: (PageLayoutSpec) -> Unit,
+    onBack: () -> Unit,
+    onTocClick: () -> Unit,
+    onSettingsClick: () -> Unit,
+    onThemeCycle: () -> Unit,
+    onSeekChapter: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = state.settings.theme.palette()
@@ -201,6 +242,34 @@ fun ReaderContent(
                 }
             }
         }
+        AnimatedVisibility(
+            visible = state.controlsVisible,
+            modifier = Modifier.align(Alignment.TopCenter),
+            enter = fadeIn(tween(150)) + slideInVertically(tween(150)) { -it },
+            exit = fadeOut(tween(150)) + slideOutVertically(tween(150)) { -it },
+        ) {
+            ReaderTopBar(
+                title = state.title,
+                onBack = onBack,
+            )
+        }
+        AnimatedVisibility(
+            visible = state.controlsVisible,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = fadeIn(tween(150)) + slideInVertically(tween(150)) { it },
+            exit = fadeOut(tween(150)) + slideOutVertically(tween(150)) { it },
+        ) {
+            ReaderBottomBar(
+                chapterIndex = state.currentChapter,
+                chapterCount = state.chapterTitles.size,
+                chapterTitle = { state.chapterTitles.getOrElse(it) { "" } },
+                theme = state.settings.theme,
+                onTocClick = onTocClick,
+                onSettingsClick = onSettingsClick,
+                onThemeCycle = onThemeCycle,
+                onSeekChapter = onSeekChapter,
+            )
+        }
     }
 }
 
@@ -237,7 +306,7 @@ private val ClockFormat = DateTimeFormatter.ofPattern("HH:mm")
 private fun nowClock(): String = LocalTime.now().format(ClockFormat)
 
 @Composable
-private fun ReaderContentPreview(theme: ReaderTheme, loading: Boolean = false) {
+private fun ReaderContentPreview(theme: ReaderTheme, loading: Boolean = false, controls: Boolean = false) {
     val settings = ReaderSettings(theme = theme)
     InkTheme(night = theme.palette().chrome.isNight) {
         BoxWithConstraints(
@@ -257,6 +326,8 @@ private fun ReaderContentPreview(theme: ReaderTheme, loading: Boolean = false) {
                     chapterTitles = PreviewData.chapterTitles,
                     window = window.takeUnless { loading },
                     settings = settings,
+                    controlsVisible = controls,
+                    currentChapter = 0,
                     loading = loading,
                 ),
                 pagerState = rememberPagerState { window.pageCount },
@@ -268,6 +339,11 @@ private fun ReaderContentPreview(theme: ReaderTheme, loading: Boolean = false) {
                 onTapRight = {},
                 onTapCenter = {},
                 onLayout = {},
+                onBack = {},
+                onTocClick = {},
+                onSettingsClick = {},
+                onThemeCycle = {},
+                onSeekChapter = {},
             )
         }
     }
@@ -295,4 +371,16 @@ private fun ReaderTeaPreview() {
 @Composable
 private fun ReaderNightPreview() {
     ReaderContentPreview(ReaderTheme.INK_NIGHT)
+}
+
+@Preview(showBackground = true, name = "Reader – hiện thanh điều khiển", widthDp = 360, heightDp = 720)
+@Composable
+private fun ReaderControlsPreview() {
+    ReaderContentPreview(ReaderTheme.PAPER, controls = true)
+}
+
+@Preview(showBackground = true, name = "Reader – thanh điều khiển (Đêm Mực)", widthDp = 360, heightDp = 720)
+@Composable
+private fun ReaderControlsNightPreview() {
+    ReaderContentPreview(ReaderTheme.INK_NIGHT, controls = true)
 }

@@ -12,4 +12,20 @@
     <string name="library_delete_body">“%1$s” sẽ bị xoá khỏi tủ sách.</string>
     <string name="action_cancel">Huỷ</string>
     <string name="action_delete">Xoá</string>
+
+    <string name="reader_back">Quay lại</string>
+    <string name="reader_toc">Mục lục</string>
+    <string name="reader_settings">Chữ &amp; nền</string>
+    <string name="reader_theme_cycle">Đổi nền</string>
+    <string name="reader_seek">Chuyển chương</string>
+    <string name="reader_font">Phông chữ</string>
+    <string name="reader_font_size">Cỡ chữ</string>
+    <string name="reader_line_height">Giãn dòng</string>
+    <string name="reader_margin">Lề</string>
+    <string name="reader_background">Nền</string>
+    <string name="reader_decrease">Giảm %1$s</string>
+    <string name="reader_increase">Tăng %1$s</string>
+    <string name="reader_theme_paper">Giấy</string>
+    <string name="reader_theme_tea">Trà</string>
+    <string name="reader_theme_ink_night">Đêm Mực</string>
 </resources>
