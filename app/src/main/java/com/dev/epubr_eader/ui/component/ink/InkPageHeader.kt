@@ -32,7 +32,7 @@ fun InkPageHeader(
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     Row(
-        modifier = modifier.padding(start = 20.dp, top = 12.dp, end = 12.dp, bottom = 8.dp),
+        modifier = modifier.padding(start = 20.dp, top = 12.dp, end = 12.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
         Box(
