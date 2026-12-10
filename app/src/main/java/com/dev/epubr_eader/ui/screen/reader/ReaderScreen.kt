@@ -42,8 +42,6 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dev.epubr_eader.data.settings.ReaderSettings
 import com.dev.epubr_eader.data.settings.ReaderTheme
@@ -101,7 +99,6 @@ fun ReaderScreen(
         }.filterNotNull().distinctUntilChanged().collect(viewModel::onPageSettled)
     }
 
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.saveNow() }
     ReaderSystemUi(
         showBars = state.controlsVisible,
         lightBars = !palette.chrome.isNight,

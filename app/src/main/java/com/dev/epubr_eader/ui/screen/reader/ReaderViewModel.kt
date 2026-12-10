@@ -20,12 +20,10 @@ import com.dev.epubr_eader.domain.reader.ProgressCalculator
 import com.dev.epubr_eader.domain.reader.ReaderWindow
 import com.dev.epubr_eader.ui.navigation.ReaderRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -157,18 +155,9 @@ class ReaderViewModel @Inject constructor(
         return ProgressCalculator.percent(weights, chapterIndex, offset, chapter.textLength)
     }
 
-    fun saveNow() {
-        saveJob?.cancel()
-        val save = progressSnapshot() ?: return
-        // Outlives the ViewModel: onCleared cancels viewModelScope before a save could finish.
-        CoroutineScope(Dispatchers.IO).launch { save() }
-    }
-
     override fun onCleared() {
-        saveNow()
-        neighborJob?.cancel()
-        openJob?.cancel()
-        zip?.let { z -> CoroutineScope(Dispatchers.IO).launch { runCatching { z.close() } } }
+        // viewModelScope is already cancelled here; every settled page was saved when it settled.
+        runCatching { zip?.close() }
     }
 
     /** Re-paginates around the saved position and shows only that chapter until its neighbours arrive. */
@@ -228,11 +217,15 @@ class ReaderViewModel @Inject constructor(
     }
 
     private fun scheduleSave() {
-        saveJob?.cancel()
+        val save = progressSnapshot() ?: return
+        val previous = saveJob
         saveJob = viewModelScope.launch {
-            delay(500)
-            val save = progressSnapshot() ?: return@launch
-            withContext(NonCancellable) { save() }
+            // NonCancellable: a page turned just before leaving still gets written once viewModelScope is cancelled.
+            // Joining the previous save keeps the writes in order, so an older position never lands last.
+            withContext(NonCancellable) {
+                previous?.join()
+                save()
+            }
         }
     }
 
