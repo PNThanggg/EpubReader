@@ -7,7 +7,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
@@ -25,6 +28,27 @@ private val brushPath = Path().apply {
     close()
 }
 
+/** Draws the brush stroke inside a Canvas, [width] px wide with its top-left at [topLeft]. */
+fun DrawScope.drawBrushStroke(
+    topLeft: Offset,
+    width: Float,
+    color: Color,
+) {
+    translate(left = topLeft.x, top = topLeft.y) {
+        scale(
+            scaleX = width / 120f,
+            scaleY = width / 120f,
+            pivot = Offset.Zero,
+        ) {
+            drawPath(
+                path = brushPath,
+                color = color,
+                alpha = 0.85f,
+            )
+        }
+    }
+}
+
 /** Cinnabar brush stroke drawn under a title. Decorative only. */
 @Composable
 fun BrushStroke(
@@ -40,7 +64,7 @@ fun BrushStroke(
         scale(
             scaleX = size.width / 120f,
             scaleY = size.height / 10f,
-            pivot = androidx.compose.ui.geometry.Offset.Zero,
+            pivot = Offset.Zero,
         ) {
             drawPath(
                 path = brushPath,
