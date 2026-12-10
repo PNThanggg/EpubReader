@@ -38,7 +38,7 @@ internal fun Modifier.readerPanel(panel: Color, border: Color, borderAtTop: Bool
         indication = null,
         onClick = {},
     )
-    .background(panel.copy(alpha = 0.98f))
+    .background(panel)
     .drawBehind {
         val y = if (borderAtTop) 0f else size.height - 1.dp.toPx() / 2
         drawLine(
