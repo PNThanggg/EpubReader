@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -40,6 +41,15 @@ class LibraryViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryUiState())
 
     val messages: Flow<ImportSummary> = summaries.receiveAsFlow()
+
+    init {
+        // Decode the most recent book's structure ahead of the tap: on a cold process that decode is
+        // most of the time between tapping the book and its first page.
+        viewModelScope.launch {
+            val recent = repository.observeBooks().first().firstOrNull() ?: return@launch
+            runCatching { repository.structure(recent.id) }
+        }
+    }
 
     fun import(uris: List<Uri>) {
         if (uris.isEmpty()) return

@@ -23,6 +23,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -78,9 +79,17 @@ class ReaderViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            val book = books.book(bookId) ?: return@launch
-            val s = books.structure(bookId)
-            val z = withContext(Dispatchers.IO) { books.openZip(bookId) }
+            // Independent reads, so the first open pays for the slowest one only (cold JSON decode), not their sum.
+            val bookAsync = async { books.book(bookId) }
+            val structureAsync = async { runCatching { books.structure(bookId) }.getOrNull() }
+            val zipAsync = async(Dispatchers.IO) { runCatching { books.openZip(bookId) }.getOrNull() }
+            val book = bookAsync.await()
+            val s = structureAsync.await()
+            val z = zipAsync.await()
+            if (book == null || s == null || z == null) {
+                z?.let { withContext(Dispatchers.IO) { runCatching { it.close() } } }
+                return@launch
+            }
             zip = z
             structure = s
             loader = ChapterContentLoader(z, s)
