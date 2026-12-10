@@ -39,4 +39,14 @@ class PaginatedChapter(
         }
         return found
     }
+
+    /**
+     * The reading position after the pager settles on [page]. If that page still contains [savedOffset] the
+     * reader has not moved, so the exact offset is kept: snapping it to the page start would let every font
+     * change drift the position back by up to a page.
+     */
+    fun offsetForSettledPage(page: Int, savedOffset: Int): Int {
+        val index = page.coerceIn(0, pages.lastIndex)
+        return if (pageIndexForOffset(savedOffset) == index) savedOffset else pages[index].startOffset
+    }
 }

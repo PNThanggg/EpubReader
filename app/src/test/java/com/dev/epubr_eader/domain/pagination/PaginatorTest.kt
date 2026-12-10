@@ -68,6 +68,19 @@ class PaginatorTest {
     }
 
     @Test
+    fun settledPageKeepsTheSavedOffsetItContains() {
+        // Pages start at 0, 40, 80, 120, 160; the reader's place is offset 95, on page 2.
+        val c = paginate(listOf(p(200)), pageHeight = 40)
+        assertEquals(95, c.offsetForSettledPage(page = 2, savedOffset = 95))
+        assertEquals(120, c.offsetForSettledPage(page = 3, savedOffset = 95))
+        assertEquals(40, c.offsetForSettledPage(page = 1, savedOffset = 95))
+        // A second re-layout with a bigger font (shorter pages: 0, 30, 60, 90, …) must still open on 95,
+        // not on the old page start 80, which now lies on the page before.
+        val bigger = paginate(listOf(p(200)), pageHeight = 30)
+        assertEquals(3, bigger.pageIndexForOffset(c.offsetForSettledPage(page = 2, savedOffset = 95)))
+    }
+
+    @Test
     fun emptyChapterHasOnePage() {
         val c = paginate(emptyList(), pageHeight = 100)
         assertEquals(listOf(Page(emptyList(), 0)), c.pages)

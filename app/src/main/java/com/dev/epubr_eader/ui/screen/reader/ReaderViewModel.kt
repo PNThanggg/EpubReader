@@ -118,8 +118,9 @@ class ReaderViewModel @Inject constructor(
         val chapter = (pageKey shr 32).toInt()
         val page = (pageKey and 0xFFFFFFFFL).toInt()
         val paginated = window.chapter(chapter) ?: return
+        charOffset = if (chapter == chapterIndex) paginated.offsetForSettledPage(page, charOffset)
+        else paginated.pages[page.coerceIn(0, paginated.pages.lastIndex)].startOffset
         chapterIndex = chapter
-        charOffset = paginated.pages[page.coerceIn(0, paginated.pages.lastIndex)].startOffset
         _state.update { it.copy(currentChapter = chapter) }
         scheduleSave()
         loadNeighbors(chapter)
