@@ -2,10 +2,10 @@ package com.dev.epubr_eader.data.book
 
 import com.dev.epubr_eader.data.epub.EpubParser
 import com.dev.epubr_eader.data.epub.InvalidEpubException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-import java.io.IOException
 import java.io.InputStream
 import java.security.DigestInputStream
 import java.security.MessageDigest
@@ -25,6 +25,7 @@ class BookImporter(
 ) {
     suspend fun import(input: InputStream): ImportResult = withContext(Dispatchers.IO) {
         val tmp = files.tempFile()
+        var written: String? = null
         try {
             val digest = MessageDigest.getInstance("SHA-256")
             DigestInputStream(input, digest).use { src -> tmp.outputStream().use { src.copyTo(it) } }
@@ -38,6 +39,7 @@ class BookImporter(
                 return@withContext ImportResult.Invalid
             }
 
+            written = id
             val epub = files.epub(id)
             if (!tmp.renameTo(epub)) tmp.copyTo(epub, overwrite = true)
             files.structure(id).writeText(Json.encodeToString(structure))
@@ -61,7 +63,11 @@ class BookImporter(
                 ),
             )
             ImportResult.Added(structure.title)
-        } catch (e: IOException) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Any failure (bad zip, odd href, full disk, DB error) is "invalid", never a crash; drop what was written.
+            written?.let { files.deleteAll(it) }
             ImportResult.Invalid
         } finally {
             tmp.delete()

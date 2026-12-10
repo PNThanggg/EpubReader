@@ -93,6 +93,11 @@ class EpubParserTest {
         assertEquals("a.xhtml" to null, EpubPaths.resolve("content.opf", "a.xhtml"))
     }
 
+    @Test fun malformedPercentEscapeIsKeptLiterally() {
+        // URLDecoder throws on "%.x"; a literal % in a file name must not break parsing or a chapter.
+        assertEquals("OEBPS/100%.xhtml" to null, EpubPaths.resolve("OEBPS/content.opf", "100%.xhtml"))
+    }
+
     @Test fun notAZipThrowsInvalidEpub() {
         val f = tmp.newFile("x.epub").apply { writeText("hello") }
         assertThrows(InvalidEpubException::class.java) { parser.parse(f) }

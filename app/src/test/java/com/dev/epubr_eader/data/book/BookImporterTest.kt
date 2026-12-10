@@ -3,6 +3,7 @@ package com.dev.epubr_eader.data.book
 import com.dev.epubr_eader.data.epub.EpubParser
 import com.dev.epubr_eader.data.epub.model.BookStructure
 import com.dev.epubr_eader.testutil.SAMPLE_EPUB
+import com.dev.epubr_eader.testutil.TestEpub
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -66,6 +67,22 @@ class BookImporterTest {
         assertEquals(ImportResult.Invalid, importer.import("hello".byteInputStream()))
         assertEquals(0, files.root.listFiles()!!.size)
         assertEquals(0, dao.books.value.size)
+    }
+
+    @Test fun failureAfterFilesAreWrittenIsInvalidAndLeavesNoFiles() = runTest {
+        val failingDao = object : BookDao by dao {
+            override suspend fun insert(book: BookEntity) = throw IllegalStateException("disk full")
+        }
+        val failing = BookImporter(files, failingDao, EpubParser()) { 1_000L }
+        val epub = TestEpub.build(
+            tmp.newFolder("src"),
+            mapOf(
+                "OEBPS/content.opf" to TestEpub.opf(listOf("a" to "a.xhtml"), listOf("a")),
+                "OEBPS/a.xhtml" to TestEpub.xhtml("<p>x</p>"),
+            ),
+        )
+        assertEquals(ImportResult.Invalid, epub.inputStream().use { failing.import(it) })
+        assertEquals(0, files.root.listFiles()!!.size)
     }
 
     @Test fun structureJsonRoundTrips() = runTest {

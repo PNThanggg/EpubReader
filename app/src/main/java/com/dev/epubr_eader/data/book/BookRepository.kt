@@ -5,6 +5,7 @@ import android.net.Uri
 import com.dev.epubr_eader.data.epub.EpubParser
 import com.dev.epubr_eader.data.epub.model.BookStructure
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -29,7 +30,14 @@ class BookRepository @Inject constructor(
 
     suspend fun importUris(uris: List<Uri>): List<ImportResult> = uris.map { uri ->
         withContext(Dispatchers.IO) {
-            context.contentResolver.openInputStream(uri)?.use { importer.import(it) } ?: ImportResult.Invalid
+            // openInputStream can throw for a revoked or cloud-only document: that file is invalid, the batch goes on.
+            try {
+                context.contentResolver.openInputStream(uri)?.use { importer.import(it) } ?: ImportResult.Invalid
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ImportResult.Invalid
+            }
         }
     }
 
