@@ -1,6 +1,5 @@
 package com.dev.epubr_eader.ui.screen.library.compose
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -43,7 +42,6 @@ import java.io.File
 import kotlin.math.roundToInt
 
 /** Book in the library grid: framed cover, progress seal, serif title. Long-press asks to delete. */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun BookCard(
     book: BookEntity,

@@ -1,5 +1,7 @@
 package com.dev.epubr_eader.data.settings
 
+import kotlin.math.roundToInt
+
 data class ReaderSettings(
     val font: ReaderFont = ReaderFont.NOTO_SERIF,
     val fontSizeSp: Int = 18,
@@ -10,8 +12,8 @@ data class ReaderSettings(
     /** Values snapped into their allowed ranges and steps. */
     fun clamped(): ReaderSettings = copy(
         fontSizeSp = fontSizeSp.coerceIn(FONT_SIZE_RANGE),
-        lineHeight = (Math.round(lineHeight * 10) / 10f).coerceIn(LINE_HEIGHT_MIN, LINE_HEIGHT_MAX),
-        marginDp = (Math.round(marginDp / MARGIN_STEP.toFloat()) * MARGIN_STEP).coerceIn(MARGIN_RANGE),
+        lineHeight = ((lineHeight * 10).roundToInt() / 10f).coerceIn(LINE_HEIGHT_MIN, LINE_HEIGHT_MAX),
+        marginDp = ((marginDp / MARGIN_STEP.toFloat()).roundToInt() * MARGIN_STEP).coerceIn(MARGIN_RANGE),
     )
 
     companion object {

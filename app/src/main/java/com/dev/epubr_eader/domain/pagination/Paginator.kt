@@ -50,10 +50,11 @@ object Paginator {
         }
 
         measured.forEachIndexed { bi, m ->
-            // Keep a heading together with the first line of what follows it.
             if (blocks[bi] is ContentBlock.Heading && current.isNotEmpty()) {
                 val next = measured.getOrNull(bi + 1)
-                val need = blockSpacing + m.height + (next?.let { blockSpacing + firstUnitHeight(it) } ?: 0)
+                val need =
+                    blockSpacing + m.height + (next?.let { blockSpacing + firstUnitHeight(it) }
+                        ?: 0)
                 if (y + need > pageHeight) newPage()
             }
             when (m) {
@@ -69,18 +70,24 @@ object Paginator {
                                 newPage()
                                 continue
                             }
-                            last = line // a single line taller than the page: place it alone
+                            last = line
                         }
-                        add(TextFragment(bi, line, last), blockStart[bi] + m.lineStart(line), m.lineBottom(last) - top)
+                        add(
+                            TextFragment(bi, line, last),
+                            blockStart[bi] + m.lineStart(line),
+                            m.lineBottom(last) - top
+                        )
                         line = last + 1
                         if (line < m.lineCount) newPage()
                     }
                 }
+
                 else -> {
                     val height = minOf(m.height, pageHeight)
                     val gap = if (current.isEmpty()) 0 else blockSpacing
                     if (current.isNotEmpty() && y + gap + height > pageHeight) newPage()
-                    val fragment = if (m is MeasuredImage) ImageFragment(bi, height) else SeparatorFragment(bi)
+                    val fragment =
+                        if (m is MeasuredImage) ImageFragment(bi, height) else SeparatorFragment(bi)
                     add(fragment, blockStart[bi], height)
                 }
             }

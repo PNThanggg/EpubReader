@@ -16,7 +16,6 @@ object ProgressCalculator {
             for (f in r.startSpine..r.endSpine) {
                 val size = structure.spine[f].sizeBytes
                 val n = sharers[f]
-                // The first sharer also takes the remainder so totals stay exact.
                 sum += size / n + if (seen[f] == 0) size % n else 0
                 seen[f]++
             }
@@ -24,12 +23,16 @@ object ProgressCalculator {
         }
     }
 
-    fun percent(weights: LongArray, chapterIndex: Int, charOffset: Int, chapterTextLength: Int): Float {
+    fun percent(
+        weights: LongArray, chapterIndex: Int, charOffset: Int, chapterTextLength: Int
+    ): Float {
         val total = weights.sum()
         if (total <= 0L) return 0f
         var before = 0L
         for (i in 0 until chapterIndex) before += weights[i]
-        val within = weights[chapterIndex].toDouble() * charOffset.coerceAtLeast(0) / maxOf(1, chapterTextLength)
+        val within = weights[chapterIndex].toDouble() * charOffset.coerceAtLeast(0) / maxOf(
+            1, chapterTextLength
+        )
         return ((before + within) / total * 100.0).toFloat().coerceIn(0f, 100f)
     }
 }

@@ -26,7 +26,7 @@ import kotlin.random.Random
 
 private const val GRAIN_TILE = 240
 
-/** White noise tile whose alpha carries the grain; tinted with the grain colour when drawn. Built once. */
+/** White noise tile whose alpha carries the grain; tinted with the grain color when drawn. Built once. */
 private val grainTile: ImageBitmap by lazy {
     val random = Random(7)
     val pixels = IntArray(GRAIN_TILE * GRAIN_TILE) {
@@ -40,7 +40,7 @@ private val grainBrush: ShaderBrush by lazy {
     ShaderBrush(ImageShader(grainTile, TileMode.Repeated, TileMode.Repeated))
 }
 
-/** Paper colour with a fine fibre grain on top. */
+/** Paper color with a fine fiber grain on top. */
 @Composable
 fun PaperBackground(
     modifier: Modifier = Modifier,

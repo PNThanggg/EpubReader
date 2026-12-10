@@ -32,7 +32,8 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun bookFiles(@ApplicationContext context: Context): BookFiles = BookFiles(File(context.filesDir, "books"))
+    fun bookFiles(@ApplicationContext context: Context): BookFiles =
+        BookFiles(File(context.filesDir, "books"))
 
     @Provides
     fun epubParser(): EpubParser = EpubParser()

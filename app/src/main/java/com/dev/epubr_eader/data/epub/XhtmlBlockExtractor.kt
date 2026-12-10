@@ -15,10 +15,9 @@ import org.jsoup.nodes.TextNode
 internal class XhtmlBlockExtractor(
     private val filePath: String,
     private val imageExists: (String) -> Boolean,
-    startAnchor: String?,
+    private val startAnchor: String?,
     private val stopAnchor: String?,
 ) {
-    private val startAnchor = startAnchor
     private var active = startAnchor == null
     private var stopped = false
     private val out = mutableListOf<ContentBlock>()
@@ -55,8 +54,7 @@ internal class XhtmlBlockExtractor(
             return
         }
         if (!active && id.isNotEmpty() && id == startAnchor) active = true
-        val tag = el.normalName().substringAfter(':')
-        when (tag) {
+        when (val tag = el.normalName().substringAfter(':')) {
             in SKIPPED -> return
             in BLOCKS -> {
                 flush()
