@@ -1,3 +1,15 @@
 <resources>
     <string name="app_name">EpubReader</string>
+
+    <string name="library_title">Tủ sách</string>
+    <string name="library_add">Thêm sách</string>
+    <string name="library_empty_title">Chưa có sách nào</string>
+    <string name="library_empty_hint">Nhấn + để thêm file EPUB từ máy</string>
+    <string name="library_import_added">Đã thêm %1$d sách</string>
+    <string name="library_import_duplicate">%1$d sách đã có trong tủ</string>
+    <string name="library_import_invalid">%1$d file không phải EPUB hợp lệ</string>
+    <string name="library_delete_title">Xoá sách?</string>
+    <string name="library_delete_body">“%1$s” sẽ bị xoá khỏi tủ sách.</string>
+    <string name="action_cancel">Huỷ</string>
+    <string name="action_delete">Xoá</string>
 </resources>
