@@ -40,6 +40,13 @@ class ReaderWindow(chapters: List<PaginatedChapter>) {
         return (loc.chapterIndex.toLong() shl 32) or loc.pageInChapter.toLong()
     }
 
+    /** Global index of the page with this [pageKey], or null when this window does not hold it. */
+    fun globalPageOfKey(key: Long): Int? {
+        val i = chapters.indexOfFirst { it.chapterIndex == (key shr 32).toInt() }
+        val page = (key and 0xFFFFFFFFL).toInt()
+        return if (i >= 0 && page < chapters[i].pages.size) firstGlobal[i] + page else null
+    }
+
     fun chapter(chapterIndex: Int): PaginatedChapter? = chapters.firstOrNull { it.chapterIndex == chapterIndex }
 
     fun withChapters(newChapters: List<PaginatedChapter>): ReaderWindow = ReaderWindow(newChapters)

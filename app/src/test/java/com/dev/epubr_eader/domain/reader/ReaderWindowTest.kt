@@ -27,6 +27,15 @@ class ReaderWindowTest {
         assertEquals(key, w2.pageKey(w2.globalPageOf(5, 0)))
     }
 
+    @Test fun globalPageOfKeyFindsThePageAfterAWindowChange() {
+        val w = ReaderWindow(listOf(chapter(5, 2)))
+        val key = w.pageKey(1)
+        val w2 = w.withChapters(listOf(chapter(4, 150)) + w.chapters)
+        assertEquals(151, w2.globalPageOfKey(key))
+        assertEquals(null, ReaderWindow(listOf(chapter(6, 3))).globalPageOfKey(key))
+        assertEquals(null, ReaderWindow(listOf(chapter(5, 1))).globalPageOfKey(key)) // page 1 no longer exists
+    }
+
     @Test fun withChaptersSortsAndReplaces() {
         val w = ReaderWindow(listOf(chapter(5, 2))).withChapters(listOf(chapter(6, 1), chapter(4, 1), chapter(5, 2)))
         assertEquals(listOf(4, 5, 6), w.chapters.map { it.chapterIndex })

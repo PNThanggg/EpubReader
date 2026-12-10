@@ -73,8 +73,17 @@ fun ReaderScreen(
     viewModel: ReaderViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val latest by rememberUpdatedState(state)
-    val pagerState = rememberPagerState { latest.window?.pageCount ?: 0 }
+    val shownWindow = remember { mutableStateOf<ReaderWindow?>(null) }
+    val pagerState = rememberPagerState { shownWindow.value?.pageCount ?: 0 }
+    shownWindow.value = rememberShownWindow(
+        window = state.window,
+        pagerState = pagerState,
+        release = state.window == null || state.scrollTarget != null,
+        keyAt = { page -> this?.takeIf { page in 0 until it.pageCount }?.pageKey(page) },
+        indexOfKey = { key -> this?.globalPageOfKey(key) },
+    )
+    val shownState = state.copy(window = shownWindow.value)
+    val latest by rememberUpdatedState(shownState)
     val scope = rememberCoroutineScope()
     val palette = state.settings.theme.palette()
 
@@ -131,7 +140,7 @@ fun ReaderScreen(
 
     InkTheme(night = palette.chrome.isNight) {
         ReaderContent(
-            state = state,
+            state = shownState,
             pagerState = pagerState,
             images = viewModel.images,
             clock = clock,
@@ -380,4 +389,34 @@ private fun ReaderControlsPreview() {
 @Composable
 private fun ReaderControlsNightPreview() {
     ReaderContentPreview(ReaderTheme.INK_NIGHT, controls = true)
+}
+
+private class Holder<T>(var value: T)
+
+/**
+ * The window the pager should show. A new [window] is held back while the pager scrolls, because the page
+ * indices of a running turn would shift under it; [release] applies it at once (a re-layout that brings its
+ * own scroll target). When a held-back or neighbour change is applied, the pager is pointed at the page it was
+ * showing, found by key: the pager's own key retention only searches about 100 pages around the old index,
+ * so adding or dropping a long chapter such as the table of contents would otherwise move the reader.
+ */
+@Composable
+internal fun <W> rememberShownWindow(
+    window: W,
+    pagerState: PagerState,
+    release: Boolean,
+    keyAt: W.(Int) -> Long?,
+    indexOfKey: W.(Long) -> Int?,
+): W {
+    val held = remember { Holder(window) }
+    val previous = held.value
+    val shown = if (!release && pagerState.isScrollInProgress) previous else window
+    if (shown !== previous) {
+        val key = if (release) null else previous.keyAt(pagerState.currentPage)
+        SideEffect {
+            held.value = shown
+            key?.let { shown.indexOfKey(it) }?.let { pagerState.requestScrollToPage(it) }
+        }
+    }
+    return shown
 }
