@@ -1,0 +1,57 @@
+# Gradle
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# Kotlin (2.0+ compiler session files)
+.kotlin/
+
+# Local configuration (SDK path, secrets)
+local.properties
+
+# Android Studio / IntelliJ
+*.iml
+.idea/
+captures/
+.navigation/
+*.hprof
+
+# Native builds (NDK / CMake)
+.externalNativeBuild/
+.cxx/
+
+# Built artifacts
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+
+# Release output and mapping files
+release/
+app/release/
+
+# Signing: never commit keys or their passwords
+*.jks
+*.keystore
+keystore.properties
+signing.properties
+
+# Firebase / Google services (uncomment if the file holds private keys)
+# google-services.json
+
+# Logs
+*.log
+
+# Lint and profiling output
+lint/
+lint-results*.xml
+lint-results*.html
+*.trace
+
+# OS files
+.DS_Store
+Thumbs.db
+samples/
+.codegraph/
+.superpowers/
