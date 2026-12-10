@@ -1,6 +1,7 @@
 package com.dev.epubr_eader.ui.component.ink
 
 import android.graphics.BlurMaskFilter
+import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Picture
 import android.graphics.RectF
@@ -36,9 +37,12 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
+import androidx.core.graphics.withTranslation
+import androidx.core.graphics.withRotation
 
 /** Thiên tự văn: 48 characters, one ring of runes. */
-private const val RUNES = "天地玄黃宇宙洪荒日月盈昃辰宿列張寒來暑往秋收冬藏閏餘成歲律呂調陽雲騰致雨露結為霜金生麗水玉出崑岡"
+private const val RUNES =
+    "天地玄黃宇宙洪荒日月盈昃辰宿列張寒來暑往秋收冬藏閏餘成歲律呂調陽雲騰致雨露結為霜金生麗水玉出崑岡"
 
 /** Trigram lines from inside out (true = solid), placed at an angle from the top. */
 private val TRIGRAMS = listOf(
@@ -69,7 +73,9 @@ fun FormationArray(
     val paper = Ink.colors.paper
     val context = LocalContext.current
     val animationsOff = remember(context) {
-        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        Settings.Global.getFloat(
+            context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f
+        ) == 0f
     }
     val seconds: State<Float> = if (animationsOff) {
         remember { mutableFloatStateOf(0f) }
@@ -84,7 +90,8 @@ fun FormationArray(
             label = "seconds",
         )
     }
-    val layers = remember(color, paper, glow) { FormationLayers(color.toArgb(), paper.toArgb(), glow) }
+    val layers =
+        remember(color, paper, glow) { FormationLayers(color.toArgb(), paper.toArgb(), glow) }
     Box(
         modifier = modifier.clearAndSetSemantics {},
         contentAlignment = Alignment.Center,
@@ -96,19 +103,18 @@ fun FormationArray(
             val t = seconds.value
             drawIntoCanvas { canvas ->
                 val c = canvas.nativeCanvas
-                c.save()
-                c.translate(size.width / 2, size.height / 2)
-                c.scale(side / VIEW, side / VIEW)
-                layers.draw(c, t / 240f * 360f, layers.outer)
-                layers.draw(c, -t / 180f * 360f, layers.bagua)
-                layers.draw(c, t / 120f * 360f, layers.core)
-                c.restore()
+                c.withTranslation(size.width / 2, size.height / 2) {
+                    scale(side / VIEW, side / VIEW)
+                    layers.draw(this, t / 240f * 360f, layers.outer)
+                    layers.draw(this, -t / 180f * 360f, layers.bagua)
+                    layers.draw(this, t / 120f * 360f, layers.core)
+                }
             }
         }
     }
 }
 
-/** The three layers, each recorded once into a [Picture] whose origin is the formation centre + [HALF]. */
+/** The three layers, each recorded once into a [Picture] whose origin is the formation center + [HALF]. */
 private class FormationLayers(color: Int, private val paper: Int, glow: Boolean) {
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         this.color = color
@@ -125,15 +131,14 @@ private class FormationLayers(color: Int, private val paper: Int, glow: Boolean)
     val bagua: Picture = record(::drawBagua)
     val core: Picture = record(::drawCore)
 
-    fun draw(canvas: android.graphics.Canvas, degrees: Float, layer: Picture) {
-        canvas.save()
-        canvas.rotate(degrees)
-        canvas.translate(-HALF, -HALF)
-        canvas.drawPicture(layer)
-        canvas.restore()
+    fun draw(canvas: Canvas, degrees: Float, layer: Picture) {
+        canvas.withRotation(degrees) {
+            translate(-HALF, -HALF)
+            drawPicture(layer)
+        }
     }
 
-    private fun record(block: (android.graphics.Canvas) -> Unit): Picture = Picture().also { p ->
+    private fun record(block: (Canvas) -> Unit): Picture = Picture().also { p ->
         val c = p.beginRecording(VIEW.toInt(), VIEW.toInt())
         c.translate(HALF, HALF)
         block(c)
@@ -143,18 +148,20 @@ private class FormationLayers(color: Int, private val paper: Int, glow: Boolean)
     private fun polarX(r: Float, deg: Float) = r * cos((deg - 90) * PI / 180).toFloat()
     private fun polarY(r: Float, deg: Float) = r * sin((deg - 90) * PI / 180).toFloat()
 
-    private fun line(c: android.graphics.Canvas, r1: Float, r2: Float, deg: Float) =
+    private fun line(c: Canvas, r1: Float, r2: Float, deg: Float) =
         c.drawLine(polarX(r1, deg), polarY(r1, deg), polarX(r2, deg), polarY(r2, deg), stroke)
 
     private fun polygon(r: Float, sides: Int, offset: Float = 0f) = android.graphics.Path().apply {
         for (i in 0 until sides) {
             val deg = offset + i * 360f / sides
-            if (i == 0) moveTo(polarX(r, deg), polarY(r, deg)) else lineTo(polarX(r, deg), polarY(r, deg))
+            if (i == 0) moveTo(polarX(r, deg), polarY(r, deg)) else lineTo(
+                polarX(r, deg), polarY(r, deg)
+            )
         }
         close()
     }
 
-    private fun drawOuter(c: android.graphics.Canvas) {
+    private fun drawOuter(c: Canvas) {
         stroke.strokeWidth = 2.5f
         c.drawCircle(0f, 0f, 288f, stroke)
         stroke.strokeWidth = 1f
@@ -167,39 +174,39 @@ private class FormationLayers(color: Int, private val paper: Int, glow: Boolean)
         val baselineShift = -(text.ascent() + text.descent()) / 2
         val runes = RUNES.codePoints().toArray()
         runes.forEachIndexed { i, cp ->
-            c.save()
-            c.rotate(i * 360f / runes.size)
-            c.drawText(String(Character.toChars(cp)), 0f, -264f + baselineShift, text)
-            c.restore()
+            c.withRotation(i * 360f / runes.size) {
+                drawText(String(Character.toChars(cp)), 0f, -264f + baselineShift, text)
+            }
         }
         for (i in 0 until 24) {
-            c.drawCircle(polarX(246f, i * 15f), polarY(246f, i * 15f), if (i % 3 == 0) 4f else 2f, fill)
+            c.drawCircle(
+                polarX(246f, i * 15f), polarY(246f, i * 15f), if (i % 3 == 0) 4f else 2f, fill
+            )
         }
     }
 
-    private fun drawBagua(c: android.graphics.Canvas) {
+    private fun drawBagua(c: Canvas) {
         stroke.strokeWidth = 1.5f
         c.drawCircle(0f, 0f, 236f, stroke)
         c.drawCircle(0f, 0f, 192f, stroke)
         for (i in 0 until 8) line(c, 192f, 236f, 22.5f + i * 45)
         TRIGRAMS.forEach { (angle, lines) ->
-            c.save()
-            c.rotate(angle)
-            c.translate(0f, -214f)
-            lines.forEachIndexed { i, solid ->
-                val y = 11f - i * 11 - 3
-                if (solid) {
-                    c.drawRect(-20f, y, 20f, y + 6, fill)
-                } else {
-                    c.drawRect(-20f, y, -4f, y + 6, fill)
-                    c.drawRect(4f, y, 20f, y + 6, fill)
+            c.withRotation(angle) {
+                translate(0f, -214f)
+                lines.forEachIndexed { i, solid ->
+                    val y = 11f - i * 11 - 3
+                    if (solid) {
+                        drawRect(-20f, y, 20f, y + 6, fill)
+                    } else {
+                        drawRect(-20f, y, -4f, y + 6, fill)
+                        drawRect(4f, y, 20f, y + 6, fill)
+                    }
                 }
             }
-            c.restore()
         }
     }
 
-    private fun drawCore(c: android.graphics.Canvas) {
+    private fun drawCore(c: Canvas) {
         stroke.strokeWidth = 1.5f
         c.drawPath(polygon(180f, 8, 22.5f), stroke)
         c.drawPath(polygon(160f, 4), stroke)
