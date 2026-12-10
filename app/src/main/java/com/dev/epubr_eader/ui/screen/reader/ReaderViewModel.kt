@@ -32,7 +32,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.util.zip.ZipFile
 import javax.inject.Inject
 
 @HiltViewModel
@@ -49,7 +48,7 @@ class ReaderViewModel @Inject constructor(
     var images: ZipImageLoader? = null
         private set
 
-    private var zip: ZipFile? = null
+    private var zip: CloseWhenIdle? = null
     private var structure: BookStructure? = null
     private var loader: ChapterContentLoader? = null
     private var weights = LongArray(0)
@@ -88,7 +87,7 @@ class ReaderViewModel @Inject constructor(
                 z?.let { withContext(Dispatchers.IO) { runCatching { it.close() } } }
                 return@launch
             }
-            zip = z
+            zip = CloseWhenIdle(z::close)
             structure = s
             loader = ChapterContentLoader(z, s)
             images = ZipImageLoader(z)
@@ -158,7 +157,8 @@ class ReaderViewModel @Inject constructor(
 
     override fun onCleared() {
         // viewModelScope is already cancelled here; every settled page was saved when it settled.
-        runCatching { zip?.close() }
+        // A pagination still reading the zip closes it when it finishes.
+        zip?.close()
     }
 
     /** Re-paginates around the saved position and shows only that chapter until its neighbours arrive. */
@@ -203,16 +203,20 @@ class ReaderViewModel @Inject constructor(
         val key = LayoutKey(chapter, s.layoutOnly(), spec.widthPx, spec.heightPx)
         pageCache.get(key)?.let { return it }
         return paginateLock.withLock {
-            pageCache.get(key) ?: withContext(Dispatchers.Default) {
-                val blocks = blockCache.get(chapter) ?: loader!!.load(chapter).also { blockCache.put(chapter, it) }
-                val measurer = ComposeBlockMeasurer(
-                    textMeasurer = TextMeasurer(spec.fontResolver, spec.density, LayoutDirection.Ltr, 0),
-                    settings = s,
-                    widthPx = spec.widthPx,
-                    density = spec.density,
-                    images = images,
-                )
-                Paginator.paginate(chapter, blocks, measurer, spec.heightPx, blockSpacingPx(s, spec.density))
+            pageCache.get(key) ?: paginateOrBlank(chapter) {
+                withContext(Dispatchers.Default) {
+                    zip!!.use {
+                        val blocks = blockCache.get(chapter) ?: loader!!.load(chapter).also { blockCache.put(chapter, it) }
+                        val measurer = ComposeBlockMeasurer(
+                            textMeasurer = TextMeasurer(spec.fontResolver, spec.density, LayoutDirection.Ltr, 0),
+                            settings = s,
+                            widthPx = spec.widthPx,
+                            density = spec.density,
+                            images = images,
+                        )
+                        Paginator.paginate(chapter, blocks, measurer, spec.heightPx, blockSpacingPx(s, spec.density))
+                    }
+                }
             }.also { pageCache.put(key, it) }
         }
     }
