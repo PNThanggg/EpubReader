@@ -26,7 +26,7 @@ pub fn tick(ctx: &egui::Context) {
         return;
     }
     let cb = egui::ScreenshotCallback::new(move |img| {
-        let [w, h] = img.size();
+        let [w, h] = img.resolution();
         let bytes: Vec<u8> = img.pixels().iter().flat_map(|c| c.to_array()).collect();
         let _ = image::RgbaImage::from_raw(w as u32, h as u32, bytes).map(|i| i.save(&path));
         std::process::exit(0);
