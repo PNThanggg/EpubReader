@@ -6,6 +6,7 @@ mod debug_shot;
 mod fonts;
 mod ink;
 mod library_view;
+mod reader;
 mod theme;
 
 fn main() -> eframe::Result {

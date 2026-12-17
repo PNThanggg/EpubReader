@@ -1,3 +1,5 @@
+use crate::reader::ReaderState;
+use crate::reader::view::ReaderAction;
 use crate::theme::{self, InkPalette};
 use epub_core::library::{BookRecord, ImportError, ImportOutcome, Library};
 use epub_core::settings::ReaderSettings;
@@ -8,6 +10,7 @@ use std::sync::{Arc, Mutex};
 
 pub enum Screen {
     Library,
+    Reader(Box<ReaderState>),
 }
 
 pub struct Toast {
@@ -127,8 +130,35 @@ impl App {
         self.refresh_books();
     }
 
-    pub fn open_book(&mut self, ctx: &egui::Context, _id: &str) {
-        self.toast(ctx, "Màn đọc chưa sẵn sàng");
+    pub fn open_book(&mut self, ctx: &egui::Context, id: &str) {
+        let opened = match self.library.lock() {
+            Ok(mut l) => ReaderState::open(&mut l, id).ok(),
+            Err(_) => None,
+        };
+        match opened {
+            Some(state) => self.screen = Screen::Reader(Box::new(state)),
+            None => self.toast(ctx, "Không mở được sách"),
+        }
+    }
+
+    /// Writes the reader's position to the library now.
+    pub fn save_progress(&mut self) {
+        if let Screen::Reader(r) = &mut self.screen {
+            r.dirty_since = None;
+            if let Ok(mut l) = self.library.lock() {
+                l.set_progress(&r.book_id, r.progress());
+            }
+        }
+    }
+
+    fn close_reader(&mut self) {
+        self.save_progress();
+        self.screen = Screen::Library;
+        self.refresh_books();
+    }
+
+    pub fn save_settings(&self) {
+        let _ = self.settings.save(&self.settings_path);
     }
 
     fn drain_messages(&mut self, ctx: &egui::Context) {
@@ -168,6 +198,11 @@ impl App {
 }
 
 impl eframe::App for App {
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.save_progress();
+        self.save_settings();
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.drain_messages(&ctx);
@@ -179,12 +214,35 @@ impl eframe::App for App {
         if !dropped.is_empty() {
             self.start_import(&ctx, dropped);
         }
+        #[cfg(debug_assertions)]
+        crate::debug_shot::script(self, &ctx);
         let palette = Self::ui_palette(&ctx);
-        match self.screen {
+        let now = ctx.input(|i| i.time);
+        let mut back = false;
+        match &mut self.screen {
             Screen::Library => {
                 self.use_palette(&ctx, palette);
                 crate::library_view::show(self, ui, &palette);
             }
+            Screen::Reader(r) => {
+                let chrome = theme::reader_colors(self.settings.theme).chrome;
+                if self.applied_palette != Some(chrome) {
+                    theme::apply(&ctx, &chrome);
+                    self.applied_palette = Some(chrome);
+                }
+                let settings = self.settings;
+                back = matches!(crate::reader::view::show(r, ui, &settings), ReaderAction::Back);
+                if let Some(t) = r.dirty_since {
+                    if now - t > 0.5 {
+                        self.save_progress();
+                    } else {
+                        ctx.request_repaint_after(std::time::Duration::from_millis(550));
+                    }
+                }
+            }
+        }
+        if back {
+            self.close_reader();
         }
         self.show_toasts(&ctx, &palette);
         #[cfg(debug_assertions)]

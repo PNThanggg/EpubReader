@@ -33,3 +33,46 @@ pub fn tick(ctx: &egui::Context) {
     });
     ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(cb));
 }
+
+static OPENED: AtomicBool = AtomicBool::new(false);
+static TURNED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static RESIZED: AtomicBool = AtomicBool::new(false);
+
+fn env_num(name: &str) -> Option<usize> {
+    std::env::var(name).ok().and_then(|s| s.parse().ok())
+}
+
+/// `EPUB_READER_OPEN_FIRST=1` opens the first book; `EPUB_READER_TURN=N` then turns N pages (one per
+/// frame; negative not supported); `EPUB_READER_RESIZE=WxH` resizes the window after 1 s.
+pub fn script(app: &mut crate::app::App, ctx: &egui::Context) {
+    if std::env::var("EPUB_READER_OPEN_FIRST").is_ok() && !OPENED.swap(true, Ordering::SeqCst) {
+        if let Some(id) = app.books.first().map(|b| b.id.clone()) {
+            let t = std::time::Instant::now();
+            app.open_book(ctx, &id);
+            eprintln!("open + first layout: {:?}", t.elapsed());
+        }
+    }
+    if let crate::app::Screen::Reader(r) = &mut app.screen {
+        let want = env_num("EPUB_READER_TURN").unwrap_or(0);
+        if r.current().is_some() && TURNED.load(Ordering::SeqCst) < want {
+            TURNED.fetch_add(1, Ordering::SeqCst);
+            let t = std::time::Instant::now();
+            let s = app.settings;
+            r.next_page(ctx, &s, ctx.input(|i| i.time));
+            let el = t.elapsed();
+            if el.as_millis() > 4 || std::env::var("EPUB_READER_TRACE").is_ok() {
+                eprintln!("turn {} -> ch {} p {}: {:?}", TURNED.load(Ordering::SeqCst), r.chapter, r.page, el);
+            }
+            ctx.request_repaint();
+        }
+    }
+    if let Ok(size) = std::env::var("EPUB_READER_RESIZE")
+        && ctx.input(|i| i.time) > 1.0
+        && TURNED.load(Ordering::SeqCst) >= env_num("EPUB_READER_TURN").unwrap_or(0)
+        && !RESIZED.swap(true, Ordering::SeqCst)
+        && let Some((w, h)) = size.split_once('x')
+        && let (Ok(w), Ok(h)) = (w.parse::<f32>(), h.parse::<f32>())
+    {
+        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(w, h)));
+    }
+}
