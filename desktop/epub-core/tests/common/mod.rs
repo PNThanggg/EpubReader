@@ -11,7 +11,12 @@ pub fn make_epub_named(dir: &Path, name: &str, files: &[(&str, &str)]) -> PathBu
     let path = dir.join(name);
     let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
     let opts = zip::write::SimpleFileOptions::default();
-    for (entry, content) in files {
+    let mut all: Vec<(&str, &str)> = vec![("mimetype", "application/epub+zip")];
+    if !files.iter().any(|(p, _)| *p == "META-INF/container.xml") {
+        all.push(("META-INF/container.xml", CONTAINER));
+    }
+    all.extend_from_slice(files);
+    for (entry, content) in &all {
         zip.start_file(*entry, opts).unwrap();
         zip.write_all(content.as_bytes()).unwrap();
     }
@@ -31,3 +36,44 @@ pub fn sample_epub() -> Option<PathBuf> {
 }
 
 pub const CONTAINER: &str = r#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
+
+/// OPF with manifest items (id, href; media-type guessed) and a spine of the given ids.
+pub fn opf(items: &[(&str, &str)], spine: &[&str], title: &str, extra_manifest: &str, extra_meta: &str, toc_id: Option<&str>) -> String {
+    let manifest: String = items
+        .iter()
+        .map(|(id, href)| {
+            let t = if href.ends_with(".ncx") {
+                "application/x-dtbncx+xml"
+            } else if href.ends_with(".jpg") {
+                "image/jpeg"
+            } else if href.ends_with(".png") {
+                "image/png"
+            } else {
+                "application/xhtml+xml"
+            };
+            format!(r#"<item id="{id}" href="{href}" media-type="{t}"/>"#)
+        })
+        .collect();
+    let refs: String = spine.iter().map(|i| format!(r#"<itemref idref="{i}"/>"#)).collect();
+    let toc = toc_id.map(|t| format!(r#" toc="{t}""#)).unwrap_or_default();
+    format!(
+        r#"<?xml version="1.0"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="2.0">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>{title}</dc:title>{extra_meta}</metadata>
+  <manifest>{manifest}{extra_manifest}</manifest>
+  <spine{toc}>{refs}</spine>
+</package>"#
+    )
+}
+
+pub fn ncx(points: &[(&str, &str)]) -> String {
+    let body: String = points
+        .iter()
+        .map(|(l, s)| format!(r#"<navPoint><navLabel><text>{l}</text></navLabel><content src="{s}"/></navPoint>"#))
+        .collect();
+    format!(r#"<?xml version="1.0"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><navMap>{body}</navMap></ncx>"#)
+}
+
+pub fn xhtml(body: &str) -> String {
+    format!(r#"<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>t</title></head><body>{body}</body></html>"#)
+}
