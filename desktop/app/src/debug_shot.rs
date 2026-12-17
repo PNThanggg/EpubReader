@@ -37,6 +37,7 @@ pub fn tick(ctx: &egui::Context) {
 static OPENED: AtomicBool = AtomicBool::new(false);
 static TURNED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 static RESIZED: AtomicBool = AtomicBool::new(false);
+static JUMPED: AtomicBool = AtomicBool::new(false);
 
 fn env_num(name: &str) -> Option<usize> {
     std::env::var(name).ok().and_then(|s| s.parse().ok())
@@ -51,6 +52,37 @@ pub fn script(app: &mut crate::app::App, ctx: &egui::Context) {
             app.open_book(ctx, &id);
             eprintln!("open + first layout: {:?}", t.elapsed());
         }
+    }
+    if let crate::app::Screen::Reader(r) = &mut app.screen
+        && let Ok(sheet) = std::env::var("EPUB_READER_SHEET")
+        && !r.chrome_visible
+    {
+        r.chrome_visible = true;
+        r.sheet = match sheet.as_str() {
+            "toc" => Some(crate::reader::ReaderSheet::Toc),
+            "settings" => Some(crate::reader::ReaderSheet::Settings),
+            _ => None,
+        };
+        r.toc_scroll_pending = true;
+    }
+    if let crate::app::Screen::Reader(r) = &mut app.screen
+        && let Some(c) = env_num("EPUB_READER_JUMP")
+        && !RESIZED.load(Ordering::SeqCst)
+        && r.current().is_some()
+        && r.chapter != c
+        && !JUMPED.swap(true, Ordering::SeqCst)
+    {
+        let t = std::time::Instant::now();
+        let s = app.settings;
+        r.jump_to_chapter(ctx, &s, c, ctx.input(|i| i.time));
+        eprintln!("jump to {c}: {:?}", t.elapsed());
+    }
+    if let Ok(t) = std::env::var("EPUB_READER_THEME") {
+        app.settings.theme = match t.as_str() {
+            "tea" => epub_core::settings::ReaderTheme::Tea,
+            "night" => epub_core::settings::ReaderTheme::InkNight,
+            _ => epub_core::settings::ReaderTheme::Paper,
+        };
     }
     if let crate::app::Screen::Reader(r) = &mut app.screen {
         let want = env_num("EPUB_READER_TURN").unwrap_or(0);

@@ -230,8 +230,11 @@ impl eframe::App for App {
                     theme::apply(&ctx, &chrome);
                     self.applied_palette = Some(chrome);
                 }
-                let settings = self.settings;
-                back = matches!(crate::reader::view::show(r, ui, &settings), ReaderAction::Back);
+                let before = self.settings;
+                back = matches!(crate::reader::view::show(r, ui, &mut self.settings), ReaderAction::Back);
+                if self.settings != before {
+                    let _ = self.settings.save(&self.settings_path);
+                }
                 if let Some(t) = r.dirty_since {
                     if now - t > 0.5 {
                         self.save_progress();

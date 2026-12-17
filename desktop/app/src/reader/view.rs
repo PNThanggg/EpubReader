@@ -28,7 +28,7 @@ pub fn column_rect(ctx: &egui::Context, full: Rect, s: &ReaderSettings) -> (Rect
     (Rect::from_min_max(pos2(left, top), pos2(left + width, bottom.max(top + 100.0))), status_h)
 }
 
-pub fn show(r: &mut ReaderState, ui: &mut Ui, s: &ReaderSettings) -> ReaderAction {
+pub fn show(r: &mut ReaderState, ui: &mut Ui, s: &mut ReaderSettings) -> ReaderAction {
     let ctx = ui.ctx().clone();
     let now = ctx.input(|i| i.time);
     let full = ui.max_rect();
@@ -94,13 +94,32 @@ pub fn show(r: &mut ReaderState, ui: &mut Ui, s: &ReaderSettings) -> ReaderActio
                 r.chrome_visible = !r.chrome_visible;
             }
         }
-    } else if ctx.input(|i| i.key_pressed(Key::Escape)) {
+    } else if ctx.input(|i| i.key_pressed(Key::Escape)) || resp.clicked() {
         r.sheet = None;
     }
     r.ensure_layout(&ctx, LayoutKey::new(column, s), s);
 
     draw_page(r, ui, column, s, &colors);
     draw_status(r, ui, full, column, status_h, &colors);
+
+    let before = *s;
+    if super::chrome::visible(r, &ctx, full) {
+        let chrome = colors.chrome;
+        let top = full.top() + super::chrome::TOP_H;
+        let bottom = full.bottom() - super::chrome::BOTTOM_H;
+        let between = Rect::from_min_max(pos2(full.left(), top), pos2(full.right(), bottom));
+        match r.sheet {
+            Some(super::ReaderSheet::Toc) => super::toc::show(r, ui, between, &chrome, s),
+            Some(super::ReaderSheet::Settings) => super::settings_panel::show(r, ui, between, s, &chrome),
+            None => {}
+        }
+        if super::chrome::show(r, ui, full, s, &chrome) {
+            action = ReaderAction::Back;
+        }
+    }
+    if *s != before {
+        ctx.request_repaint();
+    }
 
     if r.prefetch(&ctx, s) {
         ctx.request_repaint();

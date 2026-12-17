@@ -1,5 +1,8 @@
 //! The reading screen: state, pagination cache, navigation.
+pub mod chrome;
 pub mod measure;
+pub mod settings_panel;
+pub mod toc;
 pub mod view;
 
 use egui::{Galley, Rect, TextureHandle, Vec2};
@@ -70,6 +73,10 @@ pub struct ReaderState {
     pub wheel_acc: f32,
     pub last_wheel_turn: f64,
     pub dirty_since: Option<f64>,
+    /// Chapter under the slider thumb while it is being dragged.
+    pub slider_preview: Option<usize>,
+    /// Scroll the TOC to the current chapter on its next frame.
+    pub toc_scroll_pending: bool,
 }
 
 impl ReaderState {
@@ -97,6 +104,8 @@ impl ReaderState {
             wheel_acc: 0.0,
             last_wheel_turn: 0.0,
             dirty_since: None,
+            slider_preview: None,
+            toc_scroll_pending: false,
         })
     }
 
