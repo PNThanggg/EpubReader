@@ -106,10 +106,10 @@ fn chapter_slider(r: &mut ReaderState, ui: &mut Ui, width: f32, p: &InkPalette, 
         ui.painter().rect(bg, 4.0, p.panel, Stroke::new(1.0, p.panel_border), egui::StrokeKind::Inside);
         ui.painter().galley(bg.min + vec2(10.0, 6.0), g, p.text);
     }
-    if resp.drag_stopped() || resp.clicked() {
-        if let Some(c) = r.slider_preview.take() {
-            let now = ctx.input(|i| i.time);
-            r.jump_to_chapter(ctx, s, c, now);
-        }
+    if (resp.drag_stopped() || resp.clicked())
+        && let Some(c) = r.slider_preview.take()
+    {
+        let now = ctx.input(|i| i.time);
+        r.jump_to_chapter(ctx, s, c, now);
     }
 }

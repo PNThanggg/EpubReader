@@ -21,7 +21,7 @@ pub enum ReaderAction {
 /// The reading column (text area only, status lines excluded) inside `full`.
 pub fn column_rect(ctx: &egui::Context, full: Rect, s: &ReaderSettings) -> (Rect, f32) {
     let status_h = ctx.fonts_mut(|f| f.row_height(&fonts::named(fonts::SERIF, STATUS_SIZE)));
-    let width = (full.width() - 2.0 * s.margin as f32).min(MAX_COLUMN).max(120.0);
+    let width = (full.width() - 2.0 * s.margin as f32).clamp(120.0, MAX_COLUMN);
     let left = (full.center().x - width / 2.0).round();
     let top = full.top() + PAD_Y + status_h + STATUS_GAP;
     let bottom = full.bottom() - PAD_Y - status_h - STATUS_GAP;
