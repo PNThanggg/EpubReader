@@ -4,7 +4,7 @@ import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
-val SAMPLE_EPUB = File("../samples/Trận Vấn Trường Sinh - Quan Hư.epub")
+val SAMPLE_EPUB = File("../../samples/Trận Vấn Trường Sinh - Quan Hư.epub")
 
 object TestEpub {
     private const val CONTAINER = """<?xml version="1.0"?>
