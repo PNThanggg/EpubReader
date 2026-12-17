@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const COVER_MAX_HEIGHT: u32 = 360;
@@ -50,6 +51,36 @@ pub enum ImportError {
 #[derive(Serialize, Deserialize, Default)]
 struct LibraryFile {
     books: Vec<BookRecord>,
+}
+
+/// A book copied and parsed but not yet in the library. Dropping it deletes its staged file.
+pub struct StagedImport {
+    part: PathBuf,
+    id: String,
+    title: String,
+    author: Option<String>,
+    chapter_count: usize,
+    cover_png: Option<Vec<u8>>,
+}
+
+impl Drop for StagedImport {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.part);
+    }
+}
+
+/// Cover scaled to at most `COVER_MAX_HEIGHT` tall, PNG-encoded; None if it cannot be decoded.
+fn cover_thumbnail(bytes: &[u8]) -> Option<Vec<u8>> {
+    let img = image::load_from_memory(bytes).ok()?;
+    let img = if img.height() > COVER_MAX_HEIGHT {
+        let w = (img.width() as u64 * COVER_MAX_HEIGHT as u64 / img.height() as u64).max(1) as u32;
+        img.resize_exact(w, COVER_MAX_HEIGHT, image::imageops::FilterType::Lanczos3)
+    } else {
+        img
+    };
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.to_rgba8().write_to(&mut out, image::ImageFormat::Png).ok()?;
+    Some(out.into_inner())
 }
 
 pub struct Library {
@@ -124,18 +155,19 @@ impl Library {
         v
     }
 
-    pub fn import(&mut self, src: &Path) -> Result<ImportOutcome, ImportError> {
-        let books_dir = self.root.join("books");
+    /// Copies, hashes and parses `src` and renders its cover thumbnail. Slow; needs no `Library`,
+    /// so callers can run it without holding the library lock, then call [`Self::commit_import`].
+    pub fn stage_import(root: &Path, src: &Path) -> Result<StagedImport, ImportError> {
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        let books_dir = root.join("books");
         std::fs::create_dir_all(&books_dir)?;
-        let part = books_dir.join(format!("import-{}-{}.part", std::process::id(), now_millis()));
-        let result = self.import_via(src, &part);
-        let _ = std::fs::remove_file(&part);
-        result
-    }
-
-    fn import_via(&mut self, src: &Path, part: &Path) -> Result<ImportOutcome, ImportError> {
+        let n = SEQ.fetch_add(1, Ordering::Relaxed);
+        let part = books_dir.join(format!("import-{}-{}-{n}.part", std::process::id(), now_millis()));
+        // From here on, dropping `staged` (including on `?`) removes the part file.
+        let mut staged =
+            StagedImport { part, id: String::new(), title: String::new(), author: None, chapter_count: 0, cover_png: None };
         let mut input = std::fs::File::open(src)?;
-        let mut out = std::fs::File::create(part)?;
+        let mut out = std::fs::File::create(&staged.part)?;
         let mut hasher = Sha256::new();
         let mut buf = vec![0u8; 64 * 1024];
         loop {
@@ -147,29 +179,38 @@ impl Library {
             out.write_all(&buf[..n])?;
         }
         drop(out);
-        let id: String = hasher.finalize().iter().take(8).map(|b| format!("{b:02x}")).collect();
-        if let Some(existing) = self.get(&id) {
+        staged.id = hasher.finalize().iter().take(8).map(|b| format!("{b:02x}")).collect();
+        let stem = src.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let mut archive = EpubArchive::open(&staged.part)?;
+        let structure = parse_structure(&mut archive, &stem)?;
+        staged.cover_png = structure.cover_path.as_deref().and_then(|p| archive.read(p)).and_then(|b| cover_thumbnail(&b));
+        staged.title = structure.title;
+        staged.author = structure.author;
+        staged.chapter_count = structure.chapters.len();
+        Ok(staged)
+    }
+
+    /// Adds a staged book (fast: a rename and a JSON save). A book already in the library is
+    /// reported as a duplicate and its staged copy discarded.
+    pub fn commit_import(&mut self, staged: StagedImport) -> Result<ImportOutcome, ImportError> {
+        if let Some(existing) = self.get(&staged.id) {
             return Ok(ImportOutcome::Duplicate(existing.title.clone()));
         }
-        let stem = src.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        let mut archive = EpubArchive::open(part)?;
-        let structure = parse_structure(&mut archive, &stem)?;
-        let has_cover = structure
-            .cover_path
-            .as_deref()
-            .and_then(|p| archive.read(p))
-            .is_some_and(|bytes| self.write_cover(&id, &bytes).is_ok());
-        drop(archive);
+        let id = staged.id.clone();
+        let cover = self.cover_path(&id);
+        let has_cover = staged.cover_png.as_ref().is_some_and(|png| {
+            std::fs::create_dir_all(cover.parent().unwrap()).is_ok() && std::fs::write(&cover, png).is_ok()
+        });
         let dest = self.book_path(&id);
-        if let Err(e) = std::fs::rename(part, &dest) {
-            let _ = std::fs::remove_file(self.cover_path(&id));
+        if let Err(e) = std::fs::rename(&staged.part, &dest) {
+            let _ = std::fs::remove_file(&cover);
             return Err(e.into());
         }
         self.books.push(BookRecord {
             id: id.clone(),
-            title: structure.title,
-            author: structure.author,
-            chapter_count: structure.chapters.len(),
+            title: staged.title.clone(),
+            author: staged.author.clone(),
+            chapter_count: staged.chapter_count,
             added_at: now_millis(),
             last_opened_at: None,
             has_cover,
@@ -178,24 +219,16 @@ impl Library {
         if let Err(e) = self.save() {
             self.books.pop();
             let _ = std::fs::remove_file(&dest);
-            let _ = std::fs::remove_file(self.cover_path(&id));
+            let _ = std::fs::remove_file(&cover);
             return Err(e.into());
         }
         Ok(ImportOutcome::Added(id))
     }
 
-    fn write_cover(&self, id: &str, bytes: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
-        let img = image::load_from_memory(bytes)?;
-        let img = if img.height() > COVER_MAX_HEIGHT {
-            let w = (img.width() as u64 * COVER_MAX_HEIGHT as u64 / img.height() as u64).max(1) as u32;
-            img.resize_exact(w, COVER_MAX_HEIGHT, image::imageops::FilterType::Lanczos3)
-        } else {
-            img
-        };
-        let path = self.cover_path(id);
-        std::fs::create_dir_all(path.parent().unwrap())?;
-        img.to_rgba8().save_with_format(&path, image::ImageFormat::Png)?;
-        Ok(())
+    /// [`Self::stage_import`] then [`Self::commit_import`].
+    pub fn import(&mut self, src: &Path) -> Result<ImportOutcome, ImportError> {
+        let staged = Self::stage_import(&self.root, src)?;
+        self.commit_import(staged)
     }
 
     pub fn delete(&mut self, id: &str) -> std::io::Result<()> {

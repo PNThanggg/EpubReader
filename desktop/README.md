@@ -36,6 +36,26 @@ Nếu `library.json` bị hỏng, app sẽ đổi tên nó thành `library.json.
 2. Cài "Desktop development with C++" trong Visual Studio Build Tools (để có linker MSVC).
 3. Chạy `cargo build --release -p app` trong thư mục `desktop`.
 
+## Đóng gói bản phát hành (trên máy Mac)
+
+```sh
+# cài một lần
+rustup target add aarch64-apple-darwin x86_64-apple-darwin x86_64-pc-windows-gnu
+brew install mingw-w64
+
+./scripts/release.sh        # hoặc: release.sh mac | release.sh win
+```
+
+Kết quả nằm trong `dist/`:
+
+- `EPUB-Reader-<version>-macos.dmg`: file `.app` universal (chạy trên cả Apple Silicon và Intel). Mở DMG rồi kéo app vào Applications.
+  App chỉ được ký ad-hoc chứ chưa ký bằng Developer ID, nên lần đầu mở trên máy khác phải **chuột phải → Open**
+  (hoặc vào System Settings → Privacy & Security → Open Anyway).
+- `EPUB-Reader-<version>-windows-x64.exe`: một file exe chạy luôn, không cần cài đặt, đã có icon. Vì exe chưa được ký,
+  Windows SmartScreen có thể cảnh báo: bấm "More info → Run anyway".
+
+Phiên bản lấy từ `version` trong `app/Cargo.toml`. Icon được sinh bằng `scripts/make_icons.py` (cần Pillow).
+
 ## Test
 
 ```sh

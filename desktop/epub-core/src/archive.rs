@@ -25,7 +25,8 @@ impl EpubArchive {
 
     pub fn read(&mut self, entry: &str) -> Option<Vec<u8>> {
         let mut f = self.zip.by_name(entry).ok()?;
-        let mut buf = Vec::with_capacity(f.size() as usize);
+        // The declared size comes from the zip and may be forged: never pre-allocate more than 16 MiB.
+        let mut buf = Vec::with_capacity((f.size() as usize).min(16 << 20));
         f.read_to_end(&mut buf).ok()?;
         Some(buf)
     }

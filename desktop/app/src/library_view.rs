@@ -68,7 +68,7 @@ fn cover_texture(app: &mut App, ctx: &egui::Context, book: &BookRecord) -> Optio
     if let Some(t) = app.covers.get(&book.id) {
         return t.clone();
     }
-    let path = app.library.try_lock().ok()?.cover_path(&book.id);
+    let path = crate::app::try_lock_library(&app.library)?.cover_path(&book.id);
     let tex = image::open(&path).ok().map(|img| {
         let rgba = img.to_rgba8();
         let size = [rgba.width() as usize, rgba.height() as usize];

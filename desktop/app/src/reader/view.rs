@@ -18,10 +18,15 @@ pub enum ReaderAction {
     Back,
 }
 
+const MIN_MARGIN: u32 = ReaderSettings::MARGIN_MIN;
+
 /// The reading column (text area only, status lines excluded) inside `full`.
 pub fn column_rect(ctx: &egui::Context, full: Rect, s: &ReaderSettings) -> (Rect, f32) {
     let status_h = ctx.fonts_mut(|f| f.row_height(&fonts::named(fonts::SERIF, STATUS_SIZE)));
-    let width = (full.width() - 2.0 * s.margin as f32).clamp(120.0, MAX_COLUMN);
+    // The margin is taken inside the widest frame (column cap + the smallest margin on each side),
+    // so it changes the line length at any window width, not only in narrow windows.
+    let frame = full.width().min(MAX_COLUMN + 2.0 * MIN_MARGIN as f32);
+    let width = (frame - 2.0 * s.margin as f32).max(120.0);
     let left = (full.center().x - width / 2.0).round();
     let top = full.top() + PAD_Y + status_h + STATUS_GAP;
     let bottom = full.bottom() - PAD_Y - status_h - STATUS_GAP;
@@ -36,7 +41,7 @@ pub fn show(r: &mut ReaderState, ui: &mut Ui, s: &mut ReaderSettings) -> ReaderA
     paper_background(ui.painter(), full, colors.background, colors.grain);
 
     let (column, status_h) = column_rect(&ctx, full, s);
-    r.ensure_layout(&ctx, LayoutKey::new(column, s), s);
+    r.ensure_layout(&ctx, LayoutKey::new(column, s, ctx.pixels_per_point()), s);
 
     let mut action = ReaderAction::None;
     // Page input, only when no panel is open.
@@ -97,7 +102,7 @@ pub fn show(r: &mut ReaderState, ui: &mut Ui, s: &mut ReaderSettings) -> ReaderA
     } else if ctx.input(|i| i.key_pressed(Key::Escape)) || resp.clicked() {
         r.sheet = None;
     }
-    r.ensure_layout(&ctx, LayoutKey::new(column, s), s);
+    r.ensure_layout(&ctx, LayoutKey::new(column, s, ctx.pixels_per_point()), s);
 
     draw_page(r, ui, column, s, &colors);
     draw_status(r, ui, full, column, status_h, &colors);
@@ -150,8 +155,7 @@ fn draw_page(r: &ReaderState, ui: &Ui, column: Rect, s: &ReaderSettings, colors:
                 // Re-layout through egui's galley cache: a galley kept from an earlier frame can point
                 // at stale font-atlas UVs once the atlas has been rebuilt.
                 let galley = ui.ctx().fonts_mut(|f| f.layout_job((*cached.job).clone()));
-                let top = galley.rows[*first_line].min_y();
-                let bottom = galley.rows[*last_line].max_y();
+                let Some((top, bottom)) = row_span(&galley, *first_line, *last_line) else { continue };
                 let x = if galley.job.halign == Align::Center {
                     column.center().x
                 } else {
@@ -185,6 +189,11 @@ fn draw_page(r: &ReaderState, ui: &Ui, column: Rect, s: &ReaderSettings, colors:
     }
 }
 
+/// Top of row `first` and bottom of row `last`, or None if the galley has fewer rows.
+fn row_span(galley: &egui::Galley, first: usize, last: usize) -> Option<(f32, f32)> {
+    Some((galley.rows.get(first)?.min_y(), galley.rows.get(last)?.max_y()))
+}
+
 fn draw_status(r: &ReaderState, ui: &Ui, full: Rect, column: Rect, status_h: f32, colors: &ReaderColors) {
     let painter = ui.painter();
     let font = fonts::named(fonts::SERIF, STATUS_SIZE);
@@ -198,4 +207,35 @@ fn draw_status(r: &ReaderState, ui: &Ui, full: Rect, column: Rect, status_h: f32
     let pages = r.current().map(|c| c.pages.pages.len()).unwrap_or(1);
     painter.text(pos2(column.left(), bottom_y), Align2::LEFT_TOP, format!("{} / {}", r.page + 1, pages), font.clone(), colors.secondary);
     painter.text(pos2(column.right(), bottom_y), Align2::RIGHT_TOP, format!("{:.1}%", r.percent()), font, colors.secondary);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn margin_narrows_the_column_in_a_wide_window() {
+        let ctx = egui::Context::default();
+        let full = Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(1100.0, 800.0));
+        let narrow = ReaderSettings { margin: 40, ..ReaderSettings::default() };
+        let wide = ReaderSettings { margin: 8, ..ReaderSettings::default() };
+        let mut out = ctx.run_ui(egui::RawInput::default(), |_| {});
+        out.textures_delta.clear();
+        let (a, _) = column_rect(&ctx, full, &narrow);
+        let (b, _) = column_rect(&ctx, full, &wide);
+        assert!(b.width() - a.width() >= 60.0, "{} vs {}", a.width(), b.width());
+        assert!(b.width() <= MAX_COLUMN);
+    }
+
+    #[test]
+    fn row_span_is_none_when_rows_are_missing() {
+        let ctx = egui::Context::default();
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let g = ui.ctx().fonts_mut(|f| f.layout_job(egui::text::LayoutJob::simple("a".into(), egui::FontId::proportional(14.0), egui::Color32::WHITE, 100.0)));
+            assert!(row_span(&g, 0, 0).is_some());
+            assert!(row_span(&g, 0, 3).is_none());
+            assert!(row_span(&g, 5, 5).is_none());
+        });
+        out.textures_delta.clear();
+    }
 }

@@ -152,3 +152,40 @@ fn record_missing_new_fields_still_loads() {
     let lib = Library::open(root.path());
     assert_eq!(lib.get("abc").unwrap().title, "Old");
 }
+
+#[test]
+fn staging_needs_no_library_and_commit_adds() {
+    let src = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let f = book(src.path(), "a.epub", "Sách A", Some(&png(10, 20)));
+    let staged = Library::stage_import(root.path(), &f).unwrap();
+    let mut lib = Library::open(root.path());
+    let ImportOutcome::Added(id) = lib.commit_import(staged).unwrap() else { panic!() };
+    assert!(lib.book_path(&id).exists());
+    assert!(lib.get(&id).unwrap().has_cover);
+    assert!(lib.cover_path(&id).exists());
+}
+
+#[test]
+fn committing_a_duplicate_leaves_one_file_and_keeps_cover() {
+    let src = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let f = book(src.path(), "a.epub", "Sách A", Some(&png(10, 20)));
+    let first = Library::stage_import(root.path(), &f).unwrap();
+    let second = Library::stage_import(root.path(), &f).unwrap();
+    let mut lib = Library::open(root.path());
+    let ImportOutcome::Added(id) = lib.commit_import(first).unwrap() else { panic!() };
+    assert!(matches!(lib.commit_import(second).unwrap(), ImportOutcome::Duplicate(t) if t == "Sách A"));
+    assert_eq!(files_in(&root.path().join("books")), [format!("{id}.epub")]);
+    assert!(lib.cover_path(&id).exists());
+}
+
+#[test]
+fn staging_an_invalid_file_leaves_nothing() {
+    let src = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let f = src.path().join("x.epub");
+    std::fs::write(&f, "nope").unwrap();
+    assert!(matches!(Library::stage_import(root.path(), &f), Err(ImportError::Invalid(_))));
+    assert!(files_in(&root.path().join("books")).is_empty());
+}

@@ -6,7 +6,22 @@ use epub_core::settings::ReaderSettings;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
+
+/// Locks the library even if an earlier holder panicked: the library only changes its in-memory
+/// list after a successful save, so a panic mid-operation leaves it consistent.
+pub fn lock_library(lib: &Mutex<Library>) -> MutexGuard<'_, Library> {
+    lib.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Like [`lock_library`] but returns None instead of waiting when another thread holds it.
+pub fn try_lock_library(lib: &Mutex<Library>) -> Option<MutexGuard<'_, Library>> {
+    match lib.try_lock() {
+        Ok(g) => Some(g),
+        Err(TryLockError::Poisoned(p)) => Some(p.into_inner()),
+        Err(TryLockError::WouldBlock) => None,
+    }
+}
 
 pub enum Screen {
     Library,
@@ -82,7 +97,7 @@ impl App {
     }
 
     pub fn refresh_books(&mut self) {
-        if let Ok(lib) = self.library.try_lock() {
+        if let Some(lib) = try_lock_library(&self.library) {
             self.books = lib.sorted().into_iter().cloned().collect();
         }
     }
@@ -104,10 +119,16 @@ impl App {
         std::thread::spawn(move || {
             for path in paths {
                 let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                let result = lib.lock().map(|mut l| l.import(&path));
+                // A panic in import must still produce a message, or `importing` never drops to 0.
+                // The slow part (copy, hash, parse, cover) runs without the lock so reading stays smooth.
+                let root = lock_library(&lib).root().to_path_buf();
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let staged = Library::stage_import(&root, &path)?;
+                    lock_library(&lib).commit_import(staged)
+                }));
                 let msg = match result {
                     Ok(Ok(ImportOutcome::Added(id))) => {
-                        let title = lib.lock().ok().and_then(|l| l.get(&id).map(|b| b.title.clone())).unwrap_or(name);
+                        let title = lock_library(&lib).get(&id).map(|b| b.title.clone()).unwrap_or(name);
                         format!("Đã thêm “{title}”")
                     }
                     Ok(Ok(ImportOutcome::Duplicate(title))) => format!("Sách đã có: “{title}”"),
@@ -122,7 +143,7 @@ impl App {
     }
 
     pub fn delete_book(&mut self, ctx: &egui::Context, id: &str) {
-        let ok = matches!(self.library.lock().map(|mut l| l.delete(id)), Ok(Ok(())));
+        let ok = lock_library(&self.library).delete(id).is_ok();
         self.covers.remove(id);
         if !ok {
             self.toast(ctx, "Không xoá được sách");
@@ -131,10 +152,7 @@ impl App {
     }
 
     pub fn open_book(&mut self, ctx: &egui::Context, id: &str) {
-        let opened = match self.library.lock() {
-            Ok(mut l) => ReaderState::open(&mut l, id).ok(),
-            Err(_) => None,
-        };
+        let opened = ReaderState::open(&mut lock_library(&self.library), id).ok();
         match opened {
             Some(state) => self.screen = Screen::Reader(Box::new(state)),
             None => self.toast(ctx, "Không mở được sách"),
@@ -145,9 +163,7 @@ impl App {
     pub fn save_progress(&mut self) {
         if let Screen::Reader(r) = &mut self.screen {
             r.dirty_since = None;
-            if let Ok(mut l) = self.library.lock() {
-                l.set_progress(&r.book_id, r.progress());
-            }
+            lock_library(&self.library).set_progress(&r.book_id, r.progress());
         }
     }
 
@@ -250,5 +266,25 @@ impl eframe::App for App {
         self.show_toasts(&ctx, &palette);
         #[cfg(debug_assertions)]
         crate::debug_shot::tick(&ctx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn poisoned_library_lock_still_opens() {
+        let dir = std::env::temp_dir().join(format!("epub-reader-poison-{}", std::process::id()));
+        let lib = Arc::new(Mutex::new(Library::open(&dir)));
+        let l2 = lib.clone();
+        let _ = std::thread::spawn(move || {
+            let _g = l2.lock().unwrap();
+            panic!("import blew up");
+        })
+        .join();
+        assert!(lib.is_poisoned());
+        assert!(lock_library(&lib).sorted().is_empty());
+        assert!(try_lock_library(&lib).is_some());
     }
 }

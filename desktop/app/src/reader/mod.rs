@@ -41,16 +41,20 @@ pub struct LayoutKey {
     pub font: ReaderFont,
     pub font_size: u32,
     pub line_height_tenths: u32,
+    /// Display scale × 100: glyph positions are snapped to physical pixels, so wrapping differs
+    /// between a 1× and a 2× screen.
+    pub scale_percent: u32,
 }
 
 impl LayoutKey {
-    pub fn new(column: Rect, s: &ReaderSettings) -> Self {
+    pub fn new(column: Rect, s: &ReaderSettings, pixels_per_point: f32) -> Self {
         Self {
             width: column.width().round() as u32,
             height: column.height().round() as u32,
             font: s.font,
             font_size: s.font_size,
             line_height_tenths: (s.line_height * 10.0).round() as u32,
+            scale_percent: (pixels_per_point * 100.0).round() as u32,
         }
     }
 }
@@ -241,5 +245,19 @@ impl ReaderState {
         if chapter < self.chapter_count() {
             self.go_to(ctx, settings, chapter, false, now);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{pos2, vec2};
+
+    #[test]
+    fn layout_key_changes_with_display_scale() {
+        let col = Rect::from_min_size(pos2(0.0, 0.0), vec2(600.0, 700.0));
+        let s = ReaderSettings::default();
+        assert_ne!(LayoutKey::new(col, &s, 2.0), LayoutKey::new(col, &s, 1.0));
+        assert_eq!(LayoutKey::new(col, &s, 1.5), LayoutKey::new(col, &s, 1.5));
     }
 }

@@ -2,6 +2,8 @@
 name = "app"
 version = "0.1.0"
 edition = "2024"
+description = "EPUB Reader"
+build = "build.rs"
 
 [[bin]]
 name = "epub-reader"
@@ -14,3 +16,6 @@ egui = "0.38"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 rfd = "0.18"
 directories = "6"
+
+[build-dependencies]
+winresource = "0.1"

@@ -3,3 +3,4 @@ samples/
 .codegraph/
 .superpowers/
 desktop/target/
+desktop/dist/
