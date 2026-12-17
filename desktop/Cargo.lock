@@ -120,6 +120,7 @@ checksum = "7bd50d24b1b75aa817bb0339cb9f2e0e664bdfab1e160a69a0fda9145b77fab2"
 name = "epub-core"
 version = "0.1.0"
 dependencies = [
+ "ego-tree",
  "roxmltree",
  "scraper",
  "serde",

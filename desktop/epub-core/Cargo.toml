@@ -8,6 +8,7 @@ serde = { version = "1", features = ["derive"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 roxmltree = "0.21"
 scraper = "0.29"
+ego-tree = "0.11"
 thiserror = "2"
 
 [dev-dependencies]
