@@ -2,6 +2,7 @@
 # Builds release packages into desktop/dist/:
 #   EPUB-Reader-<version>-macos.dmg        universal (Apple Silicon + Intel) .app in a DMG
 #   EPUB-Reader-<version>-windows-x64.exe  portable Windows exe (cross-compiled with mingw-w64)
+#   EPUB-Reader-<version>-windows-x64.zip  the exe plus the font licence, for sharing
 #
 # One-time setup on macOS:
 #   rustup target add aarch64-apple-darwin x86_64-apple-darwin x86_64-pc-windows-gnu
@@ -31,6 +32,9 @@ build_mac() {
     "target/aarch64-apple-darwin/release/$BIN" \
     "target/x86_64-apple-darwin/release/$BIN"
   cp app/assets/icon/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
+  # The bundled fonts are OFL: their licence must ship with every copy.
+  cp app/assets/fonts/OFL.txt "$app/Contents/Resources/Fonts-OFL.txt"
+  cp app/assets/fonts/OFL.txt "$stage/Fonts-OFL.txt"
   cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -67,6 +71,15 @@ build_win() {
   local exe="$DIST/EPUB-Reader-$VERSION-windows-x64.exe"
   cp "target/x86_64-pc-windows-gnu/release/$BIN.exe" "$exe"
   echo "    $exe"
+  # Zip with the font licence (the OFL must travel with the fonts embedded in the exe).
+  local zip="$DIST/EPUB-Reader-$VERSION-windows-x64.zip" stage
+  stage="$(mktemp -d)"
+  cp "$exe" "$stage/EPUB Reader.exe"
+  cp app/assets/fonts/OFL.txt "$stage/Fonts-OFL.txt"
+  rm -f "$zip"
+  (cd "$stage" && zip -q -9 "$OLDPWD/$zip" "EPUB Reader.exe" Fonts-OFL.txt)
+  rm -rf "$stage"
+  echo "    $zip"
 }
 
 case "$WHAT" in

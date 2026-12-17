@@ -12,6 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const COVER_MAX_HEIGHT: u32 = 360;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
 pub struct Progress {
     pub chapter: usize,
     pub char_offset: usize,
@@ -48,10 +49,20 @@ pub enum ImportError {
     Io(#[from] std::io::Error),
 }
 
-#[derive(Serialize, Deserialize, Default)]
-struct LibraryFile {
-    books: Vec<BookRecord>,
+#[derive(Serialize)]
+struct LibraryFile<'a> {
+    books: &'a [BookRecord],
 }
+
+/// Read side of `library.json`: records are parsed one by one so a bad one doesn't sink the rest.
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct RawLibraryFile {
+    books: Vec<serde_json::Value>,
+}
+
+/// Import staging files older than this are leftovers of a crash.
+const STALE_PART_AGE: std::time::Duration = std::time::Duration::from_secs(3600);
 
 /// A book copied and parsed but not yet in the library. Dropping it deletes its staged file.
 pub struct StagedImport {
@@ -100,26 +111,73 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".tmp");
     let tmp = PathBuf::from(tmp);
-    std::fs::File::create(&tmp)?.write_all(bytes)?;
+    let mut f = std::fs::File::create(&tmp)?;
+    f.write_all(bytes)?;
+    // Flush to disk before the rename, or a power cut can leave a renamed but empty file.
+    f.sync_all()?;
+    drop(f);
     std::fs::rename(&tmp, path)
 }
 
 impl Library {
-    /// Loads `library.json` under `root`; a corrupt file is moved to `library.json.bak` and the
-    /// library starts empty.
+    /// Loads `library.json` under `root`. Records that don't parse are dropped; if anything was
+    /// dropped (or the whole file is unreadable) the original is first copied to a fresh
+    /// `library.json.bak[.N]`, so nothing is lost when the next save rewrites the file.
+    /// Also deletes import staging files left behind by a crash.
     pub fn open(root: &Path) -> Library {
+        Self::remove_stale_parts(&root.join("books"));
         let file = root.join("library.json");
-        let books = match std::fs::read_to_string(&file) {
-            Ok(text) => match serde_json::from_str::<LibraryFile>(&text) {
-                Ok(f) => f.books,
-                Err(_) => {
-                    let _ = std::fs::rename(&file, root.join("library.json.bak"));
-                    Vec::new()
+        let books = match std::fs::read(&file) {
+            Ok(bytes) => {
+                let (books, lossy) = match serde_json::from_slice::<RawLibraryFile>(&bytes) {
+                    Ok(raw) => {
+                        let total = raw.books.len();
+                        let books: Vec<BookRecord> =
+                            raw.books.into_iter().filter_map(|v| serde_json::from_value(v).ok()).collect();
+                        let lossy = books.len() != total;
+                        (books, lossy)
+                    }
+                    Err(_) => (Vec::new(), true),
+                };
+                if lossy && std::fs::write(Self::free_backup_path(root), &bytes).is_ok() {
+                    // Rewrite the cleaned file now, so the next start doesn't back it up again.
+                    let _ = (Library { root: root.to_path_buf(), books: books.clone() }).save();
                 }
-            },
-            Err(_) => Vec::new(),
+                books
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(_) => {
+                let _ = std::fs::copy(&file, Self::free_backup_path(root));
+                Vec::new()
+            }
         };
         Library { root: root.to_path_buf(), books }
+    }
+
+    /// `library.json.bak`, or `library.json.bak.1`, `.2`, … — the first that doesn't exist.
+    fn free_backup_path(root: &Path) -> PathBuf {
+        let first = root.join("library.json.bak");
+        if !first.exists() {
+            return first;
+        }
+        (1..).map(|n| root.join(format!("library.json.bak.{n}"))).find(|p| !p.exists()).unwrap()
+    }
+
+    fn remove_stale_parts(books_dir: &Path) {
+        let Ok(entries) = std::fs::read_dir(books_dir) else { return };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let is_part = path.extension().is_some_and(|e| e == "part");
+            let stale = entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|age| age > STALE_PART_AGE);
+            if is_part && stale {
+                let _ = std::fs::remove_file(path);
+            }
+        }
     }
 
     pub fn root(&self) -> &Path {
@@ -127,7 +185,7 @@ impl Library {
     }
 
     fn save(&self) -> std::io::Result<()> {
-        let json = serde_json::to_string_pretty(&LibraryFile { books: self.books.clone() })?;
+        let json = serde_json::to_string_pretty(&LibraryFile { books: &self.books })?;
         write_atomic(&self.root.join("library.json"), json.as_bytes())
     }
 

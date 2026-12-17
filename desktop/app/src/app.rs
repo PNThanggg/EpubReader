@@ -97,9 +97,9 @@ impl App {
     }
 
     pub fn refresh_books(&mut self) {
-        if let Some(lib) = try_lock_library(&self.library) {
-            self.books = lib.sorted().into_iter().cloned().collect();
-        }
+        // Imports only hold the lock for their short commit step, so waiting here is brief and the
+        // list never misses a book that was just added.
+        self.books = lock_library(&self.library).sorted().into_iter().cloned().collect();
     }
 
     pub fn toast(&mut self, ctx: &egui::Context, text: impl Into<String>) {

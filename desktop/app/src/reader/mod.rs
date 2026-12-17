@@ -4,6 +4,7 @@ pub mod measure;
 pub mod settings_panel;
 pub mod toc;
 pub mod view;
+pub mod wheel;
 
 use egui::{Galley, Rect, TextureHandle, Vec2};
 use epub_core::archive::EpubArchive;
@@ -31,6 +32,23 @@ pub enum ReaderSheet {
 pub struct LaidOutChapter {
     pub pages: PaginatedChapter,
     pub galleys: Vec<Option<Arc<Galley>>>,
+    /// Archive paths of the chapter's images, so textures can be freed with the chapter.
+    pub image_paths: Vec<String>,
+}
+
+/// Reading percent; before the chapter is laid out (`text_len` None) the saved value is kept,
+/// since the offset can't be weighed yet.
+fn current_percent(weights: &[u64], chapter: usize, offset: usize, text_len: Option<usize>, saved: f32) -> f32 {
+    match text_len {
+        Some(len) => percent(weights, chapter, offset, len),
+        None => saved,
+    }
+}
+
+/// Drops every entry whose key is not in `in_use`.
+fn trim_unused<'a, T>(images: &mut HashMap<String, T>, in_use: impl IntoIterator<Item = &'a str>) {
+    let keep: std::collections::HashSet<&str> = in_use.into_iter().collect();
+    images.retain(|k, _| keep.contains(k.as_str()));
 }
 
 /// Everything that changes page boundaries. Theme is not here: galleys are painted in any colour.
@@ -74,13 +92,14 @@ pub struct ReaderState {
     images: HashMap<String, Option<(TextureHandle, Vec2)>>,
     pub chrome_visible: bool,
     pub sheet: Option<ReaderSheet>,
-    pub wheel_acc: f32,
-    pub last_wheel_turn: f64,
+    pub wheel: wheel::WheelPager,
     pub dirty_since: Option<f64>,
     /// Chapter under the slider thumb while it is being dragged.
     pub slider_preview: Option<usize>,
     /// Scroll the TOC to the current chapter on its next frame.
     pub toc_scroll_pending: bool,
+    /// Percent stored with the book, reported until the first layout can compute a real one.
+    saved_percent: f32,
 }
 
 impl ReaderState {
@@ -105,11 +124,11 @@ impl ReaderState {
             images: HashMap::new(),
             chrome_visible: false,
             sheet: None,
-            wheel_acc: 0.0,
-            last_wheel_turn: 0.0,
+            wheel: wheel::WheelPager::default(),
             dirty_since: None,
             slider_preview: None,
             toc_scroll_pending: false,
+            saved_percent: progress.percent,
         })
     }
 
@@ -130,8 +149,8 @@ impl ReaderState {
     }
 
     pub fn percent(&self) -> f32 {
-        let len = self.current().map(|c| c.pages.text_length).unwrap_or(1);
-        percent(&self.weights, self.chapter, self.offset, len)
+        let len = self.current().map(|c| c.pages.text_length);
+        current_percent(&self.weights, self.chapter, self.offset, len, self.saved_percent)
     }
 
     pub fn progress(&self) -> Progress {
@@ -158,6 +177,7 @@ impl ReaderState {
     pub fn prefetch(&mut self, ctx: &egui::Context, settings: &ReaderSettings) -> bool {
         let c = self.chapter;
         self.cache.retain(|k, _| k.abs_diff(c) <= 2);
+        trim_unused(&mut self.images, self.cache.values().flat_map(|ch| ch.image_paths.iter().map(String::as_str)));
         for n in [c + 1, c.wrapping_sub(1)] {
             if n < self.chapter_count() && !self.cache.contains_key(&n) {
                 self.lay_out(ctx, n, settings);
@@ -171,6 +191,8 @@ impl ReaderState {
         let Some(key) = self.key else { return };
         let blocks = load_chapter(&mut self.archive, &self.structure, chapter);
         self.load_images(ctx, &blocks);
+        let image_paths: Vec<String> =
+            blocks.iter().filter_map(|b| if let ContentBlock::Image(p) = b { Some(p.clone()) } else { None }).collect();
         let sizes: HashMap<String, Vec2> =
             self.images.iter().filter_map(|(k, v)| v.as_ref().map(|(_, s)| (k.clone(), *s))).collect();
         let m = EguiMeasurer {
@@ -183,7 +205,7 @@ impl ReaderState {
         };
         let pages = paginate(chapter, blocks, &m, key.height as f32, block_spacing(settings));
         let galleys = m.galleys.into_inner();
-        self.cache.insert(chapter, LaidOutChapter { pages, galleys });
+        self.cache.insert(chapter, LaidOutChapter { pages, galleys, image_paths });
     }
 
     fn load_images(&mut self, ctx: &egui::Context, blocks: &[ContentBlock]) {
@@ -252,6 +274,22 @@ impl ReaderState {
 mod tests {
     use super::*;
     use egui::{pos2, vec2};
+
+    #[test]
+    fn percent_before_first_layout_is_the_saved_one() {
+        let weights = [100, 100];
+        assert_eq!(current_percent(&weights, 1, 500, None, 62.5), 62.5);
+        assert!((current_percent(&weights, 1, 0, Some(1000), 62.5) - 50.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn unused_images_are_dropped() {
+        let mut images: HashMap<String, u8> = [("a".into(), 1), ("b".into(), 2), ("c".into(), 3)].into();
+        trim_unused(&mut images, ["c", "a"]);
+        let mut left: Vec<_> = images.keys().cloned().collect();
+        left.sort();
+        assert_eq!(left, ["a", "c"]);
+    }
 
     #[test]
     fn layout_key_changes_with_display_scale() {

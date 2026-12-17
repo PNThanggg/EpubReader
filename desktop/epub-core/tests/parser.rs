@@ -177,3 +177,19 @@ fn missing_title_falls_back_to_file_stem() {
     ]);
     assert_eq!(parse_book(&f).unwrap().title, "Tên file");
 }
+
+#[test]
+fn ncx_and_opf_with_html_named_entities_keep_toc() {
+    let d = tmp();
+    let f = make_epub(d.path(), &[
+        ("OEBPS/content.opf", &opf(&[("a", "a.xhtml"), ("b", "b.xhtml"), ("ncx", "toc.ncx")], &["a", "b"],
+            "Book&rsquo;s &hellip;", "", "", Some("ncx"))),
+        ("OEBPS/toc.ncx", &ncx(&[("Ch&rsquo;1 &amp; more", "a.xhtml"), ("Ch&mdash;2 &bogus;", "b.xhtml")])),
+        ("OEBPS/a.xhtml", &xhtml("<p>a</p>")),
+        ("OEBPS/b.xhtml", &xhtml("<p>b</p>")),
+    ]);
+    let b = parse_book(&f).unwrap();
+    assert_eq!(b.title, "Book\u{2019}s \u{2026}");
+    let titles: Vec<_> = b.chapters.iter().map(|c| c.title.as_str()).collect();
+    assert_eq!(titles, ["Ch\u{2019}1 & more", "Ch\u{2014}2 &bogus;"]);
+}

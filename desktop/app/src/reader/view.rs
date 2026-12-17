@@ -47,7 +47,7 @@ pub fn show(r: &mut ReaderState, ui: &mut Ui, s: &mut ReaderSettings) -> ReaderA
     // Page input, only when no panel is open.
     let resp = ui.interact(full, ui.scope_id().with("reader-page"), Sense::click());
     if r.sheet.is_none() {
-        let (next, prev, esc, scroll) = ctx.input(|i| {
+        let (next, prev, esc, scroll, precise) = ctx.input(|i| {
             let shift = i.modifiers.shift;
             (
                 i.key_pressed(Key::ArrowRight) || i.key_pressed(Key::PageDown) || (i.key_pressed(Key::Space) && !shift),
@@ -64,6 +64,7 @@ pub fn show(r: &mut ReaderState, ui: &mut Ui, s: &mut ReaderSettings) -> ReaderA
                         _ => 0.0,
                     })
                     .sum::<f32>(),
+                i.events.iter().any(|e| matches!(e, egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, .. })),
             )
         });
         if next {
@@ -76,15 +77,10 @@ pub fn show(r: &mut ReaderState, ui: &mut Ui, s: &mut ReaderSettings) -> ReaderA
             action = ReaderAction::Back;
         }
         if scroll != 0.0 && resp.hovered() {
-            r.wheel_acc -= scroll;
-            if r.wheel_acc.abs() >= 40.0 && now - r.last_wheel_turn > 0.35 {
-                if r.wheel_acc > 0.0 {
-                    r.next_page(&ctx, s, now);
-                } else {
-                    r.prev_page(&ctx, s, now);
-                }
-                r.wheel_acc = 0.0;
-                r.last_wheel_turn = now;
+            match r.wheel.feed(-scroll, precise, now) {
+                1 => r.next_page(&ctx, s, now),
+                -1 => r.prev_page(&ctx, s, now),
+                _ => {}
             }
         }
         if resp.clicked()

@@ -189,3 +189,66 @@ fn staging_an_invalid_file_leaves_nothing() {
     assert!(matches!(Library::stage_import(root.path(), &f), Err(ImportError::Invalid(_))));
     assert!(files_in(&root.path().join("books")).is_empty());
 }
+
+#[test]
+fn one_bad_record_keeps_the_others() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(
+        root.path().join("library.json"),
+        r#"{"books":[{"id":"a","title":"A","progress":{"chapter":3}},{"id":"b","title":7},{"id":"c","title":"C"}]}"#,
+    )
+    .unwrap();
+    let lib = Library::open(root.path());
+    let ids: Vec<_> = lib.sorted().into_iter().map(|b| b.id.clone()).collect();
+    assert_eq!(ids.len(), 2, "{ids:?}");
+    assert_eq!(lib.get("a").unwrap().progress.as_ref().unwrap().chapter, 3);
+    assert!(lib.get("c").is_some());
+}
+
+#[test]
+fn unreadable_library_is_backed_up_not_overwritten() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("library.json"), [0xff, 0xfe, b'{']).unwrap();
+    let mut lib = Library::open(root.path());
+    lib.set_progress("x", Progress::default());
+    let baks: Vec<_> = files_in(root.path()).into_iter().filter(|f| f.starts_with("library.json.bak")).collect();
+    assert_eq!(baks.len(), 1, "{baks:?}");
+    assert_eq!(std::fs::read(root.path().join(&baks[0])).unwrap(), [0xff, 0xfe, b'{']);
+}
+
+#[test]
+fn second_corruption_keeps_first_backup() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("library.json"), "nope 1").unwrap();
+    Library::open(root.path());
+    std::fs::write(root.path().join("library.json"), "nope 2").unwrap();
+    Library::open(root.path());
+    let baks = files_in(root.path()).into_iter().filter(|f| f.starts_with("library.json.bak")).count();
+    assert_eq!(baks, 2);
+}
+
+#[test]
+fn stale_part_files_are_removed_on_open() {
+    let root = tempfile::tempdir().unwrap();
+    let books = root.path().join("books");
+    std::fs::create_dir_all(&books).unwrap();
+    let old = books.join("import-1-1-0.part");
+    let fresh = books.join("import-2-2-0.part");
+    std::fs::write(&old, "x").unwrap();
+    std::fs::write(&fresh, "x").unwrap();
+    let day_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(86_400);
+    std::fs::File::options().write(true).open(&old).unwrap().set_modified(day_ago).unwrap();
+    Library::open(root.path());
+    assert!(!old.exists());
+    assert!(fresh.exists(), "a part file being written right now must survive");
+}
+
+#[test]
+fn reopening_after_recovery_makes_no_new_backup() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("library.json"), "nope").unwrap();
+    Library::open(root.path());
+    Library::open(root.path());
+    let baks = files_in(root.path()).into_iter().filter(|f| f.starts_with("library.json.bak")).count();
+    assert_eq!(baks, 1);
+}

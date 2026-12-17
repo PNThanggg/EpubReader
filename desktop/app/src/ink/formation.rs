@@ -139,10 +139,11 @@ pub fn formation(painter: &Painter, center: Pos2, side: f32, t: f64, color: Colo
 }
 
 /// Seconds for the formation clock; frozen at 0 when animations are off. Requests the next frame.
+/// 10 fps is plenty: a full turn takes minutes, so each frame moves the outer ring about a pixel.
 pub fn clock(ctx: &egui::Context) -> f64 {
     if ctx.global_style().animation_time <= 0.0 {
         return 0.0;
     }
-    ctx.request_repaint_after(std::time::Duration::from_millis(50));
+    ctx.request_repaint_after(std::time::Duration::from_millis(100));
     ctx.input(|i| i.time)
 }

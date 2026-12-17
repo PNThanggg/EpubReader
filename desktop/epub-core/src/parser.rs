@@ -121,10 +121,55 @@ fn with_xml<T>(text: &str, f: impl FnOnce(&Document) -> T) -> Option<T> {
     match Document::parse_with_options(text, opts()) {
         Ok(doc) => Some(f(&doc)),
         Err(_) => {
-            let patched = text.replace("&nbsp;", "&#160;");
+            let patched = html_entities_to_numeric(text);
             Document::parse_with_options(&patched, opts()).ok().map(|d| f(&d))
         }
     }
+}
+
+/// Rewrites HTML named entities (`&rsquo;`, `&nbsp;`, …), which XML doesn't know, as numeric
+/// references; unknown names become literal text. The five XML entities are left alone.
+fn html_entities_to_numeric(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(amp) = rest.find('&') {
+        out.push_str(&rest[..amp]);
+        let after = &rest[amp + 1..];
+        let name_len = after.find(|c: char| !c.is_ascii_alphanumeric()).unwrap_or(after.len());
+        let name = &after[..name_len];
+        if name_len == 0 || !after[name_len..].starts_with(';') || name.starts_with(|c: char| c.is_ascii_digit()) {
+            // `&#…;`, a bare `&`, or something odd: leave it for the XML parser to judge.
+            out.push('&');
+            rest = after;
+            continue;
+        }
+        match name {
+            "amp" | "lt" | "gt" | "quot" | "apos" => {
+                out.push('&');
+                out.push_str(name);
+                out.push(';');
+            }
+            _ => match decode_html_entity(name) {
+                Some(decoded) => decoded.chars().for_each(|c| out.push_str(&format!("&#{};", c as u32))),
+                None => {
+                    out.push_str("&amp;");
+                    out.push_str(name);
+                    out.push(';');
+                }
+            },
+        }
+        rest = &after[name_len + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The text an HTML named entity stands for, using the HTML5 parser's table.
+fn decode_html_entity(name: &str) -> Option<String> {
+    let entity = format!("&{name};");
+    let frag = scraper::Html::parse_fragment(&entity);
+    let decoded: String = frag.root_element().text().collect();
+    (decoded != entity && !decoded.is_empty()).then_some(decoded)
 }
 
 fn text_of(n: Node) -> String {

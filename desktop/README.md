@@ -53,6 +53,8 @@ Kết quả nằm trong `dist/`:
   (hoặc vào System Settings → Privacy & Security → Open Anyway).
 - `EPUB-Reader-<version>-windows-x64.exe`: một file exe chạy luôn, không cần cài đặt, đã có icon. Vì exe chưa được ký,
   Windows SmartScreen có thể cảnh báo: bấm "More info → Run anyway".
+- `EPUB-Reader-<version>-windows-x64.zip`: exe kèm `Fonts-OFL.txt`. Khi gửi app cho người khác, hãy gửi file này
+  (giấy phép OFL yêu cầu văn bản giấy phép phải đi kèm font; bản DMG đã có sẵn file này).
 
 Phiên bản lấy từ `version` trong `app/Cargo.toml`. Icon được sinh bằng `scripts/make_icons.py` (cần Pillow).
 
@@ -70,4 +72,4 @@ ví dụ `EPUB_READER_OPEN_FIRST=1 EPUB_READER_SHOT=/tmp/x.png cargo run -p app`
 ## Font
 
 Noto Serif, Literata và một bản rút gọn của Noto Serif CJK (chỉ gồm các chữ Hán trang trí) được nhúng
-sẵn trong app. Cả ba đều dùng giấy phép SIL Open Font License 1.1.
+sẵn trong app. Cả ba đều dùng giấy phép SIL Open Font License 1.1, toàn văn ở `app/assets/fonts/OFL.txt`.
