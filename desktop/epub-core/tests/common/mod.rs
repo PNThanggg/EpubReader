@@ -8,17 +8,22 @@ pub fn make_epub(dir: &Path, files: &[(&str, &str)]) -> PathBuf {
 }
 
 pub fn make_epub_named(dir: &Path, name: &str, files: &[(&str, &str)]) -> PathBuf {
+    let bin: Vec<(&str, &[u8])> = files.iter().map(|(p, c)| (*p, c.as_bytes())).collect();
+    make_epub_bin(dir, name, &bin)
+}
+
+pub fn make_epub_bin(dir: &Path, name: &str, files: &[(&str, &[u8])]) -> PathBuf {
     let path = dir.join(name);
     let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
     let opts = zip::write::SimpleFileOptions::default();
-    let mut all: Vec<(&str, &str)> = vec![("mimetype", "application/epub+zip")];
+    let mut all: Vec<(&str, &[u8])> = vec![("mimetype", b"application/epub+zip")];
     if !files.iter().any(|(p, _)| *p == "META-INF/container.xml") {
-        all.push(("META-INF/container.xml", CONTAINER));
+        all.push(("META-INF/container.xml", CONTAINER.as_bytes()));
     }
     all.extend_from_slice(files);
     for (entry, content) in &all {
         zip.start_file(*entry, opts).unwrap();
-        zip.write_all(content.as_bytes()).unwrap();
+        zip.write_all(content).unwrap();
     }
     zip.finish().unwrap();
     path
