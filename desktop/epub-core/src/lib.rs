@@ -3,5 +3,7 @@ pub mod chapter;
 pub mod error;
 pub mod extract;
 pub mod model;
+pub mod paginate;
 pub mod parser;
 pub mod paths;
+pub mod progress;
